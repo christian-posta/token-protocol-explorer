@@ -1,0 +1,779 @@
+{
+  "id": "klrc-aiagent-auth-e2e",
+  "title": "AI Agent Auth — End-to-End Delegation Chain",
+  "description": "A complete agentic authorization flow illustrating the composition of standards recommended by draft-klrc-aiagent-auth-00 (\"AI Agent Authentication and Authorization\"). KLRC itself is a framework draft — it composes WIMSE, OAuth 2.0, RFC 8693 token exchange, and the txn-tokens draft rather than defining new claim names or token typ values. In this scenario the orchestrator bootstraps a WIMSE workload identity (SPIFFE SVID → WIT), a user delegates authority via token exchange, the orchestrator mints a short-lived transaction token for a sub-agent, and the sub-agent calls an MCP server using its delegated token plus a WIMSE Workload Proof Token (WPT) as proof-of-possession.",
+  "rfc": "draft-klrc-aiagent-auth-00",
+  "specUrl": "https://datatracker.ietf.org/doc/html/draft-klrc-aiagent-auth-00",
+  "relatedSpecs": [
+    { "label": "WIMSE Identity & Auth", "url": "https://datatracker.ietf.org/doc/html/draft-ietf-wimse-workload-id-and-auth-framework" },
+    { "label": "RFC 8693 Token Exchange", "url": "https://www.rfc-editor.org/rfc/rfc8693" },
+    { "label": "Txn-Tokens (draft)", "url": "https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/" },
+    { "label": "RFC 7523 JWT Bearer Grant", "url": "https://www.rfc-editor.org/rfc/rfc7523" }
+  ],
+  "category": "Agent Flows",
+  "participants": [
+    { "id": "user",         "label": "Alice (User)",        "type": "user"   },
+    { "id": "orchestrator", "label": "Orchestrator Agent",  "type": "client" },
+    { "id": "spire",        "label": "SPIRE Server",        "type": "kms"    },
+    { "id": "as",           "label": "Authorization Server","type": "idp"    },
+    { "id": "sub_agent",    "label": "Sub-Agent",           "type": "client" },
+    { "id": "mcp",          "label": "MCP Server",          "type": "server" }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "orchestrator",
+      "to": "spire",
+      "label": "gRPC SpiffeWorkloadAPI/FetchX509SVID",
+      "method": "POST",
+      "url": "unix:///run/spire/sockets/agent.sock — /SpiffeWorkloadAPI/FetchX509SVID (server-streaming RPC)",
+      "request_headers": {
+        ":method": "POST",
+        ":scheme": "http",
+        ":path": "/SpiffeWorkloadAPI/FetchX509SVID",
+        "content-type": "application/grpc",
+        "te": "trailers",
+        "workload.spiffe.io": "true"
+      },
+      "request_body": {
+        "_comment": "Empty protobuf message: X509SVIDRequest {}"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "content-type": "application/grpc",
+        "grpc-status": "0",
+        "grpc-message": "OK"
+      },
+      "response_body": {
+        "_comment": "Server-streamed protobuf X509SVIDResponse (one or more). Bytes fields are DER-encoded; shown here base64-encoded for display.",
+        "svids": [
+          {
+            "spiffe_id": "spiffe://example.org/agents/orchestrator-5fa3b",
+            "x509_svid": "MIIB...base64-DER-cert-chain...==",
+            "x509_svid_key": "MIGHAgEA...base64-DER-PKCS8-key...==",
+            "bundle": "MIIB...base64-DER-trust-bundle...==",
+            "hint": ""
+          }
+        ],
+        "crl": [],
+        "federated_bundles": {}
+      },
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "Node Attestation: SPIRE Agent k8s-psat (spire-agent SA) → Workload Attestation: cgroup + UID + pod labels → SVID issued",
+          "signing_key_hint": "SPIRE Server CA (X.509, trust domain: example.org)",
+          "final_output": "spiffe://example.org/agents/orchestrator-5fa3b",
+          "steps": [
+            {
+              "label": "1. Node Attestation (SPIRE Agent → SPIRE Server)",
+              "value": "Node attestation establishes trust between the SPIRE Agent and the SPIRE Server — it has nothing to do with the orchestrator workload yet.\n\nThe SPIRE Agent pod mounts its own Projected Service Account Token (a token bound to the spire-agent Kubernetes service account, not any workload SA). It presents this token to the SPIRE Server, which calls the Kubernetes TokenReview API to confirm the SPIRE Agent pod is legitimately running inside the cluster. On success, the SPIRE Server registers this agent as a trusted node.\n\nNote: in Kubernetes, 'node' in SPIRE terminology means the SPIRE Agent pod itself — not a physical Kubernetes worker node."
+            },
+            {
+              "label": "2. Workload Attestation (Orchestrator process → SPIRE Agent)",
+              "value": "This is a completely separate step from node attestation. When the orchestrator process calls the Workload API (Unix socket), the SPIRE Agent uses OS kernel attributes to determine which workload is calling:\n\n• Process UID (e.g., uid=1000)\n• cgroup path (e.g., /kubepods/burstable/pod.../container...)\n• Kubernetes pod labels (app=orchestrator, version=v2)\n\nThe SPIRE Agent matches these against its registered workload entries. If a match is found, it confirms the caller is the registered 'orchestrator' workload and proceeds to issue an SVID for it."
+            },
+            {
+              "label": "3. SVID Issuance",
+              "value": "SPIRE Server mints an X.509-SVID: a short-lived certificate with SubjectAlternativeName URI = spiffe://example.org/agents/orchestrator-5fa3b. The private key was generated locally by the SPIRE Agent and never leaves the node."
+            },
+            {
+              "label": "4. Resulting SPIFFE ID",
+              "value": "spiffe://example.org/agents/orchestrator-5fa3b\n\nThis stable URI is the orchestrator's cryptographic identity for all subsequent interactions. It will appear as the subject or actor in every token in this flow."
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The orchestrator bootstraps its cryptographic identity via the SPIFFE Workload API (a local Unix socket served by the SPIRE Agent). SPIRE uses two independent attestation phases: node attestation establishes trust between the SPIRE Agent pod and the SPIRE Server (using the SPIRE Agent's own service account token — not the orchestrator's); workload attestation then identifies the specific orchestrator process calling the socket using OS kernel attributes (cgroup, UID, pod labels). The resulting X.509 SVID cryptographically proves the orchestrator is the registered workload spiffe://example.org/agents/orchestrator-5fa3b.",
+      "annotations": [
+        "The Workload API is gRPC over Unix-domain socket, not REST. Methods: FetchX509SVID, FetchX509Bundles, FetchJWTSVID, FetchJWTBundles, ValidateJWTSVID. Responses are protobuf, not JSON; bytes fields (x509_svid, x509_svid_key, bundle) are DER-encoded.",
+        "Every call MUST include the gRPC metadata 'workload.spiffe.io: true' (case-sensitive) per the SPIFFE Workload Endpoint spec — an anti-SSRF guard. Requests missing this header are rejected with gRPC InvalidArgument and clients SHOULD NOT retry.",
+        "The private key for the SVID is generated on-node and never transmitted — only the certificate (signed SPIFFE ID) is returned.",
+        "SVIDs have short TTLs (default: 1 hour) and are auto-rotated by the SPIRE Agent before expiry.",
+        "The Unix socket limits access to processes on the same host — no network exposure of the Workload API.",
+        "The same Workload API also exposes SpiffeWorkloadAPI/FetchJWTSVID(audience=...) — the orchestrator calls this in the next step to obtain a JWT-SVID for use as an RFC 7523 client assertion to the AS.",
+        "KLRC §6 (Agent Credentials) and §7 (Agent Attestation) require attestation-backed credentials cryptographically bound to the agent identifier — static API keys are called out as an anti-pattern. KLRC composes the WIMSE/SPIFFE machinery shown here rather than defining its own attestation protocol."
+      ]
+    },
+    {
+      "step": 2,
+      "from": "orchestrator",
+      "to": "as",
+      "label": "POST /token — SVID → WIT",
+      "method": "POST",
+      "url": "https://as.example.org/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "assertion": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InNwaXJlLWp3dC1rZXktMSJ9.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZyIsInN1YiI6InNwaWZmZTovL2V4YW1wbGUub3JnL2FnZW50cy9vcmNoZXN0cmF0b3ItNWZhM2IiLCJhdWQiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwiaWF0IjoxNzQ5MjAwMDAwLCJleHAiOjE3NDkyMDAzMDB9.jwt_svid_sig",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "scope": "wimse:workload-identity",
+        "jwk": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"orch-pubkey-x-b64\",\"y\":\"orch-pubkey-y-b64\"}"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpdCtqd3QiLCJraWQiOiJhcy1zaWduLWtleS0xIn0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImF1ZCI6Imh0dHBzOi8vYXMuZXhhbXBsZS5vcmciLCJqdGkiOiJ3aXQtb3JjaC1hN2YzYjIiLCJpYXQiOjE3NDkyMDAwMTAsImV4cCI6MTc0OTIwMzYxMCwiY25mIjp7Imp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6Im9yY2gtcHVia2V5LXgtYjY0IiwieSI6Im9yY2gtcHVia2V5LXktYjY0In19fQ.wit_sig",
+        "token_type": "N_A",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "expires_in": 3600
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InNwaXJlLWp3dC1rZXktMSJ9.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZyIsInN1YiI6InNwaWZmZTovL2V4YW1wbGUub3JnL2FnZW50cy9vcmNoZXN0cmF0b3ItNWZhM2IiLCJhdWQiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwiaWF0IjoxNzQ5MjAwMDAwLCJleHAiOjE3NDkyMDAzMDB9",
+          "signing_key_hint": "SPIRE Server JWT signing key (RS256, kid: spire-jwt-key-1) — the JWT-SVID is signed by SPIRE, not by the workload",
+          "final_output": "jwt_svid_sig",
+          "steps": [
+            {
+              "label": "1. Workload Fetches JWT-SVID from SPIRE",
+              "value": "The orchestrator calls SpiffeWorkloadAPI/FetchJWTSVID(audience=\"https://as.example.org\") on the local Workload API. SPIRE returns a JWT-SVID signed by the SPIRE Server's JWT signing key:\n\nHeader: { \"alg\": \"RS256\", \"typ\": \"JWT\", \"kid\": \"spire-jwt-key-1\" }\nPayload: {\n  \"iss\": \"spiffe://example.org\",                       // trust domain\n  \"sub\": \"spiffe://example.org/agents/orchestrator-5fa3b\",\n  \"aud\": \"https://as.example.org\",\n  \"iat\": 1749200000,\n  \"exp\": 1749200300\n}\n\nKey point: the orchestrator does NOT sign this — SPIRE does. The JWT-SVID is a SPIRE-issued platform credential."
+            },
+            {
+              "label": "2. Workload Presents JWT-SVID + Key Hint to AS",
+              "value": "The orchestrator submits the JWT-SVID as the RFC 7523 client assertion (grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer). Alongside the assertion, it includes a 'jwk' parameter carrying its long-lived workload public key — the key it wants bound into the WIT's cnf.jwk claim.\n\nProof-of-possession over the jwk submission is established by signing the HTTPS token request with HTTP Message Signatures (draft-ietf-wimse-http-signature) using the corresponding private key. (HTTP signature details omitted from the scenario for brevity.)"
+            },
+            {
+              "label": "3. AS Validates JWT-SVID via SPIRE JWKS",
+              "value": "The Authorization Server:\n1. Fetches SPIRE's JWKS (e.g., https://spire.example.org/keys, typically via SPIRE's OIDC discovery endpoint)\n2. Verifies the JWT signature against the published key matching kid 'spire-jwt-key-1'\n3. Confirms iss is a trusted SPIRE trust domain (spiffe://example.org)\n4. Confirms sub is a permitted workload SPIFFE ID\n5. Confirms aud equals the AS and iat/exp are within an acceptable window\n6. Verifies the HTTP Message Signature on the token request — proving the submitter controls the private key for the submitted jwk"
+            },
+            {
+              "label": "4. AS Issues WIMSE Workload Identity Token (WIT)",
+              "value": "The AS — not SPIRE — mints the WIT. Two-layer separation: SPIRE issues SVIDs (platform identity); the AS issues WITs (OAuth-layer identity, key-bound).\n\nHeader: { \"alg\": \"ES256\", \"typ\": \"wit+jwt\", \"kid\": \"as-sign-key-1\" }\nPayload: {\n  \"iss\": \"https://as.example.org\",                       // AS, not SPIRE\n  \"sub\": \"spiffe://example.org/agents/orchestrator-5fa3b\",\n  \"aud\": \"https://as.example.org\",\n  \"jti\": \"wit-orch-a7f3b2\",\n  \"iat\": 1749200010,\n  \"exp\": 1749203610,\n  \"cnf\": {                                                 // key binding\n    \"jwk\": {\n      \"kty\": \"EC\", \"crv\": \"P-256\",\n      \"x\": \"orch-pubkey-x-b64\",\n      \"y\": \"orch-pubkey-y-b64\"\n    }\n  }\n}\n\nThe cnf.jwk pins the orchestrator's long-lived workload public key. A later WPT (proof-of-possession JWT) must be signed by the matching private key, and the WPT's signature alg MUST match this jwk's alg (per draft-ietf-wimse-wpt §3)."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "WIMSE Workload Identity Token (WIT)",
+          "typ": "wit+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpdCtqd3QiLCJraWQiOiJhcy1zaWduLWtleS0xIn0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImF1ZCI6Imh0dHBzOi8vYXMuZXhhbXBsZS5vcmciLCJqdGkiOiJ3aXQtb3JjaC1hN2YzYjIiLCJpYXQiOjE3NDkyMDAwMTAsImV4cCI6MTc0OTIwMzYxMCwiY25mIjp7Imp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6Im9yY2gtcHVia2V5LXgtYjY0IiwieSI6Im9yY2gtcHVia2V5LXktYjY0In19fQ.wit_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "wit+jwt",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "spiffe://example.org/agents/orchestrator-5fa3b",
+            "aud": "https://as.example.org",
+            "jti": "wit-orch-a7f3b2",
+            "iat": 1749200010,
+            "exp": 1749203610,
+            "cnf": {
+              "jwk": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "orch-pubkey-x-b64",
+                "y": "orch-pubkey-y-b64"
+              }
+            }
+          },
+          "signature_b64": "wit_sig"
+        }
+      ],
+      "explanation": "The orchestrator fetches a JWT-SVID from SPIRE (FetchJWTSVID with audience=AS) and presents it to the Authorization Server as an RFC 7523 client assertion. The AS validates the JWT-SVID against SPIRE's published JWKS (no x5c, no SVID cert chain — the JWT-SVID is signed by SPIRE's JWT signing key, not by the workload). The orchestrator also submits its long-lived workload public key, which the AS pins into the issued WIT's cnf.jwk claim. The resulting WIT (typ: wit+jwt, issued by the AS) is the orchestrator's OAuth-layer identity — key-bound, not bearer — and will serve as the actor_token in the next delegation exchange.",
+      "annotations": [
+        "RFC 7523 jwt-bearer grant allows workloads to authenticate to OAuth servers using their existing platform credential (JWT-SVID here) — no client_secret required.",
+        "Two-layer separation is the whole point: SPIRE issues SVIDs (platform identity, signed by SPIRE); the AS issues WITs (OAuth-layer identity, key-bound via cnf.jwk). The WIT's iss is the AS, never the SPIRE server.",
+        "The WIT is NOT a bearer token. cnf.jwk pins the workload's long-lived public key, and any holder must prove possession of the matching private key (via a WPT) when presenting the WIT.",
+        "The WIT's sub claim preserves the full SPIFFE URI — any downstream service can trace exactly which workload holds this identity.",
+        "The wit+jwt typ value comes from draft-ietf-wimse-wpt (and the underlying wimse-workload-creds draft), not from KLRC itself. KLRC §5.2 designates the WIMSE identifier as the primary agent identifier and §6 references WIMSE credentials, but does not prescribe specific typ header values.",
+        "issued_token_type is urn:ietf:params:oauth:token-type:jwt (not :access_token) — there is no IANA-registered URI specific to WITs at the time of writing.",
+        "token_type=N_A per RFC 8693 §2.2.1, since the WIT is sender-constrained (PoP via cnf.jwk), not a bearer credential."
+      ]
+    },
+    {
+      "step": 3,
+      "from": "user",
+      "to": "orchestrator",
+      "label": "POST /tasks — initiate with OAuth token",
+      "method": "POST",
+      "url": "https://orchestrator.example.org/tasks",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL29yY2hlc3RyYXRvci5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJpYXQiOjE3NDkyMDAwNjAsImV4cCI6MTc0OTIwMzY2MH0.user_token_sig"
+      },
+      "request_body": {
+        "task": "Summarize Q2 customer retention data and generate a report",
+        "output_format": "markdown",
+        "data_source": "customer-analytics"
+      },
+      "response_status": 202,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "task_id": "task-9a2f1b3c",
+        "status": "accepted",
+        "estimated_completion_ms": 5000
+      },
+      "artifacts": [],
+      "tokens": [
+        {
+          "name": "User Access Token (Alice → Orchestrator)",
+          "typ": "at+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL29yY2hlc3RyYXRvci5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJpYXQiOjE3NDkyMDAwNjAsImV4cCI6MTc0OTIwMzY2MH0.user_token_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "at+jwt",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "alice@example.com",
+            "aud": "https://orchestrator.example.org",
+            "scope": "read:customer-data summarize:report",
+            "iat": 1749200060,
+            "exp": 1749203660
+          },
+          "signature_b64": "user_token_sig"
+        }
+      ],
+      "explanation": "Alice submits a task to the orchestrator, presenting an OAuth access token she obtained via a prior Authorization Code + PKCE flow with the AS. The token identifies her as alice@example.com and grants the scopes read:customer-data and summarize:report scoped to the orchestrator's audience. The orchestrator will use this token as the subject_token in the next delegation exchange — proving to the AS that a real user authorized this chain.",
+      "annotations": [
+        "Alice's token was obtained via Auth Code + PKCE (not shown here) — the orchestrator's client registration defines which scopes it may request on her behalf.",
+        "The token audience is the orchestrator — it cannot be forwarded to downstream services without an explicit token exchange that narrows authority.",
+        "KLRC §10.3.1 (User Delegates Authorization) and §10.7 (Tool-to-Service Access) recommend RFC 8693 token exchange and transaction tokens over forwarding the user's access token directly to sub-agents — §10.4 frames txn-tokens as the downscoping mechanism. (The anti-pattern called out in KLRC §6.1 itself is *static API keys*, not token forwarding — don't conflate the two.)",
+        "The task_id returned allows Alice to poll for results without blocking — the actual work happens asynchronously across the agent chain."
+      ]
+    },
+    {
+      "step": 4,
+      "from": "orchestrator",
+      "to": "as",
+      "label": "POST /token — user delegation exchange (RFC 8693)",
+      "method": "POST",
+      "url": "https://as.example.org/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "subject_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL29yY2hlc3RyYXRvci5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJpYXQiOjE3NDkyMDAwNjAsImV4cCI6MTc0OTIwMzY2MH0.user_token_sig",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "actor_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpbXNlLWlkK2p3dCIsImtpZCI6InNwaXJlLWNhLWtleS0xIn0.eyJpc3MiOiJodHRwczovL3NwaXJlLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImF1ZCI6Imh0dHBzOi8vYXMuZXhhbXBsZS5vcmciLCJqdGkiOiJ3aXQtb3JjaC1hN2YzYjIiLCJpYXQiOjE3NDkyMDAwMTAsImV4cCI6MTc0OTIwMzYxMH0.wit_sig",
+        "actor_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "scope": "read:customer-data summarize:report"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJjbGllbnRfaWQiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvb3JjaGVzdHJhdG9yLTVmYTNiIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAxMDAsImV4cCI6MTc0OTIwMzcwMH0.delegated_token_sig",
+        "token_type": "Bearer",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "expires_in": 3600,
+        "scope": "read:customer-data summarize:report"
+      },
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "RFC 8693 Token Exchange: subject_token (Alice AT) + actor_token (Orchestrator WIT) → delegated AT",
+          "signing_key_hint": "AS Signing Key (ES256, kid: as-sign-key-1)",
+          "final_output": "delegated_token_sig",
+          "steps": [
+            {
+              "label": "1. RFC 8693 Delegation Exchange",
+              "value": "The orchestrator submits two tokens to the AS /token endpoint:\n\n• subject_token: Alice's access token (who is being impersonated / whose authority is being delegated)\n• actor_token: Orchestrator's WIMSE WIT (who is acting on Alice's behalf)\n\nThe grant_type urn:ietf:params:oauth:grant-type:token-exchange signals a delegation exchange per RFC 8693."
+            },
+            {
+              "label": "2. AS Validates Both Tokens",
+              "value": "The AS performs independent validation:\n1. Verifies Alice's token signature (kid: as-sign-key-1), checks aud, iat, exp\n2. Verifies orchestrator WIT signature (kid: spire-ca-key-1), confirms SPIFFE ID is a registered agent\n3. Checks the orchestrator is permitted to act on behalf of users with these scopes\n4. Applies policy: does this agent have an active delegation grant for alice@example.com?"
+            },
+            {
+              "label": "3. Dual-Identity Token Minted",
+              "value": "The AS mints a delegation token that encodes BOTH identities:\n\n• sub: alice@example.com — whose authority is delegated\n• client_id: spiffe://example.org/agents/orchestrator-5fa3b — who holds the token\n• act.sub: spiffe://example.org/agents/orchestrator-5fa3b — RFC 8693 actor claim\n\nAny recipient of this token can determine: 'Alice authorized this, and the orchestrator is acting as her agent.'"
+            },
+            {
+              "label": "4. Why Not Forward Alice's Token Directly?",
+              "value": "KLRC §10.3.1 (User Delegates Authorization), §10.4 (Risk Reduction with Transaction Tokens), and §10.7 (Tool-to-Service Access) collectively argue against forwarding the user's access token directly to downstream agents — they recommend RFC 8693 token exchange combined with txn-token downscoping instead:\n\n✗ WRONG: pass Alice's AT to the sub-agent as-is\n✓ CORRECT: exchange for a new token that encodes the delegation chain\n\nForwarding grants the sub-agent Alice's full scope with no audit trail of the orchestrator's involvement. The delegated token (with an act claim per RFC 8693 §4.1) makes the chain auditable and enforceable."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "User-Delegated Access Token (sub=Alice, act=Orchestrator)",
+          "typ": "at+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJjbGllbnRfaWQiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvb3JjaGVzdHJhdG9yLTVmYTNiIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAxMDAsImV4cCI6MTc0OTIwMzcwMH0.delegated_token_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "at+jwt",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "alice@example.com",
+            "client_id": "spiffe://example.org/agents/orchestrator-5fa3b",
+            "aud": "https://as.example.org",
+            "scope": "read:customer-data summarize:report",
+            "act": {
+              "sub": "spiffe://example.org/agents/orchestrator-5fa3b"
+            },
+            "iat": 1749200100,
+            "exp": 1749203700
+          },
+          "signature_b64": "delegated_token_sig"
+        }
+      ],
+      "explanation": "The orchestrator performs an RFC 8693 token exchange: it presents Alice's access token as the subject_token and its WIMSE WIT as the actor_token. The AS validates both, applies delegation policy, and issues a new token encoding dual identity — sub remains alice@example.com (whose authority) while the act claim records the orchestrator as the acting agent. This token cannot be used by any party other than the orchestrator, and every downstream service can read the full delegation intent from its claims.",
+      "annotations": [
+        "RFC 8693 §2.1: 'The act (actor) claim provides a means within a JWT to express that delegation has occurred and identify the acting party.'",
+        "The scope is not narrowed here — the orchestrator still holds the full user-granted scope. Narrowing happens in the next step when a transaction token is created for the sub-agent.",
+        "The audience is still the AS — this token is an intermediate credential used only to request the sub-agent transaction token, not to access resources directly.",
+        "The act-chain encoding itself is per RFC 8693 §4.1, which defines the act claim as the means to express delegation in a JWT. KLRC §11 (Agent Monitoring, Observability and Remediation) makes the broader case for auditability of agent interactions but does not itself mandate a specific AS-side log format."
+      ]
+    },
+    {
+      "step": 5,
+      "from": "orchestrator",
+      "to": "as",
+      "label": "POST /token — mint sub-agent txn-token (RFC 8693 + Txn-Tokens)",
+      "method": "POST",
+      "url": "https://as.example.org/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "client_id": "spiffe://example.org/agents/orchestrator-5fa3b",
+        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        "client_assertion": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9yY2gtd2xkLWtleS0xIn0.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvb3JjaGVzdHJhdG9yLTVmYTNiIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImF1ZCI6Imh0dHBzOi8vYXMuZXhhbXBsZS5vcmcvdG9rZW4iLCJqdGkiOiJjYS1vcmNoLTAwMSIsImlhdCI6MTc0OTIwMDE5MCwiZXhwIjoxNzQ5MjAwMjEwfQ.client_assert_sig",
+        "subject_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJjbGllbnRfaWQiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvb3JjaGVzdHJhdG9yLTVmYTNiIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZyIsInNjb3BlIjoicmVhZDpjdXN0b21lci1kYXRhIHN1bW1hcml6ZTpyZXBvcnQiLCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAxMDAsImV4cCI6MTc0OTIwMzcwMH0.delegated_token_sig",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:txn-token",
+        "audience": "https://sub-agent.example.org",
+        "scope": "read:customer-data",
+        "rctx": "{\"req_ip\":\"10.0.1.5\",\"tid\":\"task-9a2f1b3c\",\"purpose\":\"data-analysis\"}"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL3N1Yi1hZ2VudC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAyMDAsImV4cCI6MTc0OTIwMDIzMH0.txn_token_sig",
+        "token_type": "Bearer",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:txn-token",
+        "expires_in": 30
+      },
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "RFC 8693 exchange → Txn-Token: sub=Alice, audience=sub-agent, scope narrowed, act chain built, TTL=30s",
+          "signing_key_hint": "AS Signing Key (ES256, kid: as-sign-key-1)",
+          "final_output": "txn_token_sig",
+          "steps": [
+            {
+              "label": "1. Requested Token Type: txn-token",
+              "value": "The orchestrator requests a transaction token (draft-ietf-oauth-transaction-tokens) instead of a regular access token:\n\nrequested_token_type: urn:ietf:params:oauth:token-type:txn-token\n\nTransaction tokens are:\n• Extremely short-lived (30 seconds here)\n• Bound to a single, immutable transaction ID (txn)\n• Non-renewable — the orchestrator must request a new one for each sub-agent invocation\n• Audience-restricted to the specific sub-agent"
+            },
+            {
+              "label": "2. Scope Narrowing",
+              "value": "The original user delegation had scope:\n  read:customer-data summarize:report\n\nThe orchestrator requests only the scope the sub-agent needs:\n  read:customer-data\n\nThe summarize:report scope stays with the orchestrator. The sub-agent can only read data — it cannot produce reports on Alice's behalf. This is the principle of least privilege applied at each delegation hop."
+            },
+            {
+              "label": "3. act Claim Records Who Has Acted (NOT a forecast)",
+              "value": "The act claim per RFC 8693 §4.1 records actors who have *actually acted* in the delegation. At this point in the flow, only the orchestrator has acted on Alice's behalf — the sub-agent hasn't done anything yet (it's the recipient, named in aud).\n\nResulting act chain at issuance:\nact: {\n  sub: \"spiffe://example.org/agents/orchestrator-5fa3b\"\n}\n\nReading: 'Alice authorized this, and the orchestrator is the current actor.' If the sub-agent later performs its own token exchange to invoke another service, IT adds itself to the chain at that point — not the orchestrator preemptively."
+            },
+            {
+              "label": "4. Request Context (rctx)",
+              "value": "The rctx (request context) claim is defined by draft-ietf-oauth-transaction-tokens (not by KLRC itself). It carries ambient context that cannot be modified after issuance:\n\nrctx: {\n  req_ip: \"10.0.1.5\",  // original requesting IP\n  tid: \"task-9a2f1b3c\"  // business transaction ID\n}\n\nThis allows the MCP server and any downstream services to enforce policies like: 'only accept requests from this IP for this task ID', and enables precise audit logs tying tool calls back to the originating user request. KLRC §10.4 incorporates the txn-token model as the recommended downscoping mechanism for agent flows."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Transaction Token T1 (sub=Alice, act={Orchestrator}, aud=Sub-Agent)",
+          "typ": "txn_token",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL3N1Yi1hZ2VudC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAyMDAsImV4cCI6MTc0OTIwMDIzMH0.txn_token_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "txn_token",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "alice@example.com",
+            "aud": "https://sub-agent.example.org",
+            "txn": "txn-8f3a2b1c4d5e",
+            "scope": "read:customer-data",
+            "purp": "urn:example:purpose:data-analysis",
+            "rctx": {
+              "req_ip": "10.0.1.5",
+              "tid": "task-9a2f1b3c"
+            },
+            "act": {
+              "sub": "spiffe://example.org/agents/orchestrator-5fa3b"
+            },
+            "iat": 1749200200,
+            "exp": 1749200230
+          },
+          "signature_b64": "txn_token_sig"
+        }
+      ],
+      "explanation": "The orchestrator requests a transaction token T1 for the sub-agent via a second RFC 8693 exchange. Client authentication uses private_key_jwt (RFC 7523) — the orchestrator signs a small client_assertion JWT with its workload key (the same key pinned in cnf.jwk of its WIT). T1's properties: (1) scope narrowed — only read:customer-data, not summarize:report; (2) 30-second non-renewable lifetime; (3) audience is the sub-agent; (4) act claim records only the orchestrator (the sub-agent hasn't acted yet — it'll add itself when it does its own downstream exchange). The txn claim anchors T1 to an immutable transaction ID.",
+      "annotations": [
+        "Transaction tokens (draft-ietf-oauth-transaction-tokens) are designed specifically for internal microservice calls — they assume the network is semi-trusted and prioritize auditability over long lifetimes.",
+        "The 30-second expiry is intentional: if this token leaks, it is already expired before any attacker can exploit it in a meaningful way.",
+        "The txn claim is a unique, AS-issued transaction identifier. The MCP server can use it to detect and reject replayed requests even within the 30-second window.",
+        "Transaction-token lifetime and scoping guidance comes from draft-ietf-oauth-transaction-tokens, which positions txn-tokens as short-lived, downscoped credentials bound to a single transaction (and not reusable across transactions or with modified details). KLRC §10.4 incorporates this model; the 30-second TTL shown here is illustrative, not normatively specified by KLRC."
+      ]
+    },
+    {
+      "step": 6,
+      "from": "orchestrator",
+      "to": "sub_agent",
+      "label": "POST /tasks/analyze — invoke sub-agent",
+      "method": "POST",
+      "url": "https://sub-agent.example.org/tasks/analyze",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL3N1Yi1hZ2VudC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAyMDAsImV4cCI6MTc0OTIwMDIzMH0.txn_token_sig"
+      },
+      "request_body": {
+        "task_id": "task-9a2f1b3c",
+        "instructions": "Retrieve Q2 customer retention metrics from the analytics MCP tool",
+        "mcp_tool": "customer_analytics",
+        "parameters": {
+          "quarter": "Q2",
+          "metric": "retention_rate",
+          "segment": "all"
+        }
+      },
+      "response_status": 202,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "subtask_id": "subtask-c4d7e2a1",
+        "status": "processing"
+      },
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "Sub-agent validates txn-token: verify sig, check aud=self, check txn not replayed, check scope, check exp (30s window)",
+          "signing_key_hint": "AS Public Key (kid: as-sign-key-1) — sub-agent fetches via AS JWKS endpoint",
+          "final_output": "authorized — proceeding to MCP tool call",
+          "steps": [
+            {
+              "label": "1. Sub-Agent Validates Transaction Token T1",
+              "value": "Upon receiving the request, the sub-agent validates T1:\n\n1. Fetch AS JWKS: GET https://as.example.org/.well-known/jwks.json\n2. Verify ES256 signature against kid: as-sign-key-1\n3. Check aud == 'https://sub-agent.example.org' — T1 was minted for the sub-agent as its recipient\n4. Check exp: token issued ≤30s ago (within 30s window)\n5. Check txn 'txn-8f3a2b1c4d5e' is not in the replay cache\n6. Confirm scope includes read:customer-data for the requested operation"
+            },
+            {
+              "label": "2. Reading the Delegation Chain",
+              "value": "The sub-agent inspects the chain to understand its authorization context:\n\nsub: alice@example.com  → the user whose authority flows through\nact.sub: spiffe://example.org/agents/orchestrator-5fa3b  → who has acted so far\naud: https://sub-agent.example.org  → who the token was issued TO\n\nNote: the sub-agent's SPIFFE ID does NOT appear in act yet — because act records actors who have *acted*, not future recipients. The sub-agent will add itself to the act chain when it performs its own downstream exchange (next step)."
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The orchestrator invokes the sub-agent with transaction token T1 in the Authorization header. The sub-agent validates T1's signature, audience (==self), expiry, and replay status. T1's aud=sub-agent means T1 cannot itself be forwarded to MCP — its audience is the sub-agent. To call MCP, the sub-agent will (in the next two steps) obtain its own WIT, then perform a token exchange to mint a new transaction token T2 with aud=MCP and an extended act chain that includes itself.",
+      "annotations": [
+        "The aud check is what protects the sub-agent from accepting a token meant for someone else — not an act-chain check. The sub-agent's own SPIFFE ID does not appear in act yet because act records *who has acted*, not the recipient.",
+        "The txn claim (txn-8f3a2b1c4d5e) must be stored in a short-lived replay cache keyed by (txn, aud) to prevent the same token being sent twice within the 30-second window.",
+        "Because aud=sub-agent, T1 is consumed at this hop. The sub-agent must mint a fresh transaction token (T2) for the MCP audience rather than forwarding T1 — the typical multi-hop pattern for the txn-tokens draft.",
+        "Note: KLRC §9.1 is actually about Transport Layer Authentication (mTLS), not act-chain semantics. The act-chain semantics shown here derive from RFC 8693 §4.1 (act records the acting party); KLRC composes these references but does not itself add normative MUSTs about act validation."
+      ]
+    },
+    {
+      "step": 7,
+      "from": "sub_agent",
+      "to": "as",
+      "label": "POST /token — sub-agent JWT-SVID → WIT",
+      "method": "POST",
+      "url": "https://as.example.org/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "assertion": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InNwaXJlLWp3dC1rZXktMSJ9.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZyIsInN1YiI6InNwaWZmZTovL2V4YW1wbGUub3JnL2FnZW50cy9zdWItYWdlbnQtOWQyZTFmIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZyIsImlhdCI6MTc0OTIwMDIzNSwiZXhwIjoxNzQ5MjAwNTM1fQ.subagent_jwt_svid_sig",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "scope": "wimse:workload-identity",
+        "jwk": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU\",\"y\":\"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0\"}"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpdCtqd3QiLCJraWQiOiJhcy1zaWduLWtleS0xIn0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL3N1Yi1hZ2VudC05ZDJlMWYiLCJhdWQiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwianRpIjoid2l0LXN1YmFnZW50LWMxZjJlMyIsImlhdCI6MTc0OTIwMDI0MCwiZXhwIjoxNzQ5MjAzODQwLCJjbmYiOnsiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiZjgzT0ozRDJ4RjFCZzh2dWI5dExlMWdITXpWNzZlOFR1czl1UEh2UlZFVSIsInkiOiJ4X0ZFelJ1OW0zNkhMTl90dWU2NTlMTnBYVzZwQ3lTdGlrWWpLSVdJNWEwIn19fQ.subagent_wit_sig",
+        "token_type": "N_A",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "expires_in": 3600
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InNwaXJlLWp3dC1rZXktMSJ9.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZyIsInN1YiI6InNwaWZmZTovL2V4YW1wbGUub3JnL2FnZW50cy9zdWItYWdlbnQtOWQyZTFmIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZyIsImlhdCI6MTc0OTIwMDIzNSwiZXhwIjoxNzQ5MjAwNTM1fQ",
+          "signing_key_hint": "SPIRE Server JWT signing key (RS256, kid: spire-jwt-key-1) — JWT-SVID signed by SPIRE, not by the sub-agent workload",
+          "final_output": "subagent_jwt_svid_sig",
+          "steps": [
+            {
+              "label": "1. Sub-Agent Bootstraps Its Own Identity",
+              "value": "The sub-agent has already obtained an X.509-SVID at startup via SpiffeWorkloadAPI/FetchX509SVID (analogous to step 1 for the orchestrator), giving it spiffe://example.org/agents/sub-agent-9d2e1f. It also generated a long-lived workload key pair locally. Now it needs an OAuth-layer identity (WIT) so it can do downstream token exchanges and produce WPTs."
+            },
+            {
+              "label": "2. Sub-Agent Fetches JWT-SVID",
+              "value": "Sub-agent calls SpiffeWorkloadAPI/FetchJWTSVID(audience=\"https://as.example.org\"). SPIRE returns a JWT-SVID signed by the SPIRE Server JWT signing key, with iss=trust-domain, sub=sub-agent SPIFFE ID, aud=AS. The sub-agent does not sign this — SPIRE does."
+            },
+            {
+              "label": "3. Sub-Agent Submits JWT-SVID + Workload Pubkey",
+              "value": "Like the orchestrator's exchange in step 2, the sub-agent presents the JWT-SVID as an RFC 7523 client assertion and includes its workload public key in the 'jwk' parameter. Proof-of-possession over the jwk submission is established by signing the HTTPS token request with HTTP Message Signatures (draft-ietf-wimse-http-signature)."
+            },
+            {
+              "label": "4. AS Issues Sub-Agent WIT",
+              "value": "AS validates the JWT-SVID against SPIRE's JWKS and mints the sub-agent's WIT:\n\nHeader: { \"alg\": \"ES256\", \"typ\": \"wit+jwt\", \"kid\": \"as-sign-key-1\" }\nPayload: {\n  \"iss\": \"https://as.example.org\",\n  \"sub\": \"spiffe://example.org/agents/sub-agent-9d2e1f\",\n  \"aud\": \"https://as.example.org\",\n  \"jti\": \"wit-subagent-c1f2e3\",\n  \"iat\": 1749200240,\n  \"exp\": 1749203840,\n  \"cnf\": { \"jwk\": { \"kty\": \"EC\", \"crv\": \"P-256\", \"x\": \"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU\", \"y\": \"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0\" } }\n}\n\nThis WIT will be (a) the actor_token in the next step's token exchange, and (b) the WIT whose ASCII encoding is hashed into the wth claim of the final WPT."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Sub-Agent WIMSE Workload Identity Token (WIT)",
+          "typ": "wit+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpdCtqd3QiLCJraWQiOiJhcy1zaWduLWtleS0xIn0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL3N1Yi1hZ2VudC05ZDJlMWYiLCJhdWQiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwianRpIjoid2l0LXN1YmFnZW50LWMxZjJlMyIsImlhdCI6MTc0OTIwMDI0MCwiZXhwIjoxNzQ5MjAzODQwLCJjbmYiOnsiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiZjgzT0ozRDJ4RjFCZzh2dWI5dExlMWdITXpWNzZlOFR1czl1UEh2UlZFVSIsInkiOiJ4X0ZFelJ1OW0zNkhMTl90dWU2NTlMTnBYVzZwQ3lTdGlrWWpLSVdJNWEwIn19fQ.subagent_wit_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "wit+jwt",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "spiffe://example.org/agents/sub-agent-9d2e1f",
+            "aud": "https://as.example.org",
+            "jti": "wit-subagent-c1f2e3",
+            "iat": 1749200240,
+            "exp": 1749203840,
+            "cnf": {
+              "jwk": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+                "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"
+              }
+            }
+          },
+          "signature_b64": "subagent_wit_sig"
+        }
+      ],
+      "explanation": "The sub-agent now obtains its own OAuth-layer identity. It fetches a JWT-SVID from its local SPIRE Workload API (audience=AS), presents it to the AS as an RFC 7523 client assertion, and submits its workload public key in the jwk parameter. The AS validates against SPIRE's JWKS and mints the sub-agent's WIT — key-bound via cnf.jwk to the same pubkey the sub-agent will later sign its WPT with. This WIT is what makes the wth claim in the final WPT meaningful: wth = SHA-256(ASCII(this WIT)).",
+      "annotations": [
+        "Mirrors step 2 but for the sub-agent's identity. In practice, the sub-agent could (and usually would) obtain its WIT at startup and cache it for the WIT's full lifetime, rather than fetching just-in-time.",
+        "The sub-agent's WIT and the orchestrator's WIT are independent OAuth identities — issued separately by the AS, bound to different workload keys. Their only shared root of trust is SPIRE.",
+        "wit+jwt typ comes from draft-ietf-wimse-wpt; KLRC §6 references WIMSE credentials but does not prescribe typ values."
+      ]
+    },
+    {
+      "step": 8,
+      "from": "sub_agent",
+      "to": "as",
+      "label": "POST /token — mint MCP-bound txn-token T2 (T1 + sub-agent WIT → T2)",
+      "method": "POST",
+      "url": "https://as.example.org/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "client_id": "spiffe://example.org/agents/sub-agent-9d2e1f",
+        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        "client_assertion": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InN1Yi1hZ2VudC1rZXktMSJ9.eyJpc3MiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvc3ViLWFnZW50LTlkMmUxZiIsInN1YiI6InNwaWZmZTovL2V4YW1wbGUub3JnL2FnZW50cy9zdWItYWdlbnQtOWQyZTFmIiwiYXVkIjoiaHR0cHM6Ly9hcy5leGFtcGxlLm9yZy90b2tlbiIsImp0aSI6ImNhLXN1YmFnZW50LTAwMSIsImlhdCI6MTc0OTIwMDI0NSwiZXhwIjoxNzQ5MjAwMjY1fQ.subagent_client_assert_sig",
+        "subject_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL3N1Yi1hZ2VudC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiJ9LCJpYXQiOjE3NDkyMDAyMDAsImV4cCI6MTc0OTIwMDIzMH0.txn_token_sig",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:txn-token",
+        "actor_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpdCtqd3QiLCJraWQiOiJhcy1zaWduLWtleS0xIn0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL3N1Yi1hZ2VudC05ZDJlMWYiLCJhdWQiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwianRpIjoid2l0LXN1YmFnZW50LWMxZjJlMyIsImlhdCI6MTc0OTIwMDI0MCwiZXhwIjoxNzQ5MjAzODQwLCJjbmYiOnsiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiZjgzT0ozRDJ4RjFCZzh2dWI5dExlMWdITXpWNzZlOFR1czl1UEh2UlZFVSIsInkiOiJ4X0ZFelJ1OW0zNkhMTl90dWU2NTlMTnBYVzZwQ3lTdGlrWWpLSVdJNWEwIn19fQ.subagent_wit_sig",
+        "actor_token_type": "urn:ietf:params:oauth:token-type:jwt",
+        "requested_token_type": "urn:ietf:params:oauth:token-type:txn-token",
+        "audience": "https://mcp.example.org",
+        "scope": "read:customer-data"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImFjdCI6eyJzdWIiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvc3ViLWFnZW50LTlkMmUxZiJ9fSwiaWF0IjoxNzQ5MjAwMjUwLCJleHAiOjE3NDkyMDAyODB9.txn_token_t2_sig",
+        "token_type": "Bearer",
+        "issued_token_type": "urn:ietf:params:oauth:token-type:txn-token",
+        "expires_in": 30
+      },
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "RFC 8693 exchange: subject=T1 (aud=sub-agent, act={orchestrator}) + actor=Sub-Agent WIT → T2 (aud=MCP, act={orchestrator, act:{sub-agent}}), same txn",
+          "signing_key_hint": "AS Signing Key (ES256, kid: as-sign-key-1)",
+          "final_output": "txn_token_t2_sig",
+          "steps": [
+            {
+              "label": "1. Sub-Agent Authenticates with private_key_jwt",
+              "value": "Sub-agent signs a client_assertion JWT with its workload private key (the one matching cnf.jwk in its WIT). client_id is the sub-agent's SPIFFE ID. This authenticates the sub-agent to the AS as the legitimate holder of its WIT-bound key."
+            },
+            {
+              "label": "2. RFC 8693 Exchange — T1 + Sub-Agent WIT",
+              "value": "Sub-agent submits:\n• subject_token: T1 (the txn-token it received from the orchestrator)\n• subject_token_type: txn-token\n• actor_token: sub-agent's WIT (key-bound to the same workload key used for client_assertion)\n• actor_token_type: jwt\n• audience: https://mcp.example.org (the eventual resource)\n• scope: read:customer-data (already as narrow as T1's; cannot widen)"
+            },
+            {
+              "label": "3. AS Validates and Mints T2",
+              "value": "AS verifies T1 signature, checks T1.aud == sub-agent (so the sub-agent is the legitimate consumer of T1), checks scope doesn't widen, then walks T1.act and appends the sub-agent to produce the new act chain.\n\nT2 act chain — every actor who has actually acted:\nact: {\n  sub: \"spiffe://example.org/agents/orchestrator-5fa3b\",\n  act: { sub: \"spiffe://example.org/agents/sub-agent-9d2e1f\" }\n}\n\nT2 preserves the original txn ID, rctx, and purp. T2 has a fresh exp (30s from now) and a new aud (MCP)."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Transaction Token T2 (sub=Alice, act chain=Orchestrator→Sub-Agent, aud=MCP)",
+          "typ": "txn_token",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImFjdCI6eyJzdWIiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvc3ViLWFnZW50LTlkMmUxZiJ9fSwiaWF0IjoxNzQ5MjAwMjUwLCJleHAiOjE3NDkyMDAyODB9.txn_token_t2_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "txn_token",
+            "kid": "as-sign-key-1"
+          },
+          "payload": {
+            "iss": "https://as.example.org",
+            "sub": "alice@example.com",
+            "aud": "https://mcp.example.org",
+            "txn": "txn-8f3a2b1c4d5e",
+            "scope": "read:customer-data",
+            "purp": "urn:example:purpose:data-analysis",
+            "rctx": {
+              "req_ip": "10.0.1.5",
+              "tid": "task-9a2f1b3c"
+            },
+            "act": {
+              "sub": "spiffe://example.org/agents/orchestrator-5fa3b",
+              "act": {
+                "sub": "spiffe://example.org/agents/sub-agent-9d2e1f"
+              }
+            },
+            "iat": 1749200250,
+            "exp": 1749200280
+          },
+          "signature_b64": "txn_token_t2_sig"
+        }
+      ],
+      "explanation": "The sub-agent performs a third RFC 8693 token exchange to mint T2 — the transaction token it will actually present to MCP. Subject token is T1 (which had aud=sub-agent, consumed at this hop). Actor token is the sub-agent's WIT, recording that the sub-agent is now joining the act chain. T2's aud is MCP, scope cannot widen beyond T1's, the txn ID is preserved (same logical transaction), and the act chain is extended to record the orchestrator → sub-agent delegation path. This is the canonical txn-tokens multi-hop pattern.",
+      "annotations": [
+        "Scope MUST NOT widen across an exchange. If sub-agent asked for scope beyond T1's, the AS rejects.",
+        "The txn claim is preserved across T1 → T2 so the AS and resource servers can correlate every token issued for the same originating user request.",
+        "Per RFC 8693 §4.1, when actor_token is supplied the AS uses its sub claim to extend the outgoing act chain — yielding nested act records, with the most-recent actor as the innermost act.sub.",
+        "Each downstream hop that requires its own audience-bound token must do its own exchange; the sub-agent could not have forwarded T1 directly because T1.aud was the sub-agent itself."
+      ]
+    },
+    {
+      "step": 9,
+      "from": "sub_agent",
+      "to": "mcp",
+      "label": "POST /mcp/tools/call — T2 + WPT proof",
+      "method": "POST",
+      "url": "https://mcp.example.org/mcp/tools/call",
+      "request_headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJFUzI1NiIsInR5cCI6InR4bl90b2tlbiIsImtpZCI6ImFzLXNpZ24ta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUub3JnIiwic3ViIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsInR4biI6InR4bi04ZjNhMmIxYzRkNWUiLCJzY29wZSI6InJlYWQ6Y3VzdG9tZXItZGF0YSIsInB1cnAiOiJ1cm46ZXhhbXBsZTpwdXJwb3NlOmRhdGEtYW5hbHlzaXMiLCJyY3R4Ijp7InJlcV9pcCI6IjEwLjAuMS41IiwidGlkIjoidGFzay05YTJmMWIzYyJ9LCJhY3QiOnsic3ViIjoic3BpZmZlOi8vZXhhbXBsZS5vcmcvYWdlbnRzL29yY2hlc3RyYXRvci01ZmEzYiIsImFjdCI6eyJzdWIiOiJzcGlmZmU6Ly9leGFtcGxlLm9yZy9hZ2VudHMvc3ViLWFnZW50LTlkMmUxZiJ9fSwiaWF0IjoxNzQ5MjAwMjUwLCJleHAiOjE3NDkyMDAyODB9.txn_token_t2_sig",
+        "Workload-Proof-Token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndwdCtqd3QiLCJraWQiOiJzdWItYWdlbnQta2V5LTEifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsImV4cCI6MTc0OTIwMDI2MCwianRpIjoid3B0LXN1YmFnZW50LW1jcC0wMDEiLCJpYXQiOjE3NDkyMDAyNTEsIndoYXQiOiJ7am9zZS1zaGEyNTYtcG9zdC1ib2R5fSIsIndoYSI6IiR3aGEtaGFzaC1vZi1qc29ucnBjLWJvZHkkIiwid3RoIjoic2hhMjU2LUg4WXNGT1RYVWxCRkFnUVpaZzVsTWVQcG1NRWZ6RHdUeFRicTNLb3F4SSJ9.wpt_sig"
+      },
+      "request_body": {
+        "jsonrpc": "2.0",
+        "method": "tools/call",
+        "params": {
+          "name": "customer_analytics",
+          "arguments": {
+            "quarter": "Q2",
+            "metric": "retention_rate",
+            "segment": "all"
+          }
+        },
+        "id": "mcp-call-001"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "jsonrpc": "2.0",
+        "id": "mcp-call-001",
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Q2 retention rate: 87.3% overall, 91.2% enterprise, 82.1% SMB. Churn drivers: pricing (34%), feature gaps (28%), support responsiveness (18%)."
+            }
+          ],
+          "isError": false
+        }
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndpbXNlLXByb29mK2p3dCIsImtpZCI6InN1Yi1hZ2VudC1rZXktMSIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImY4M09KM0QyeEYxQmc4dnViOXRMZTFnSE16Vjc2ZThUdXM5dVBIdlJWRVUiLCJ5IjoieF9GRXpSdTltMzZITE5fdHVlNjU5TE5wWFc2cEN5U3Rpa1lqS0lXSTVhMCJ9fQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsImV4cCI6MTc0OTIwMDI0MCwianRpIjoid3B0LXN1Yi1hZ2VudC0wMDEiLCJ3dGgiOiJzaGEyNTYtSDhZc0ZPVFhVbEJGQWdRWlpnNWxNZVBwbU1FZnpEd1R4VGJxM0tvcXhJIn0",
+          "signing_key_hint": "Sub-Agent workload private key (ES256, kid: sub-agent-key-1) — the same key bound in sub-agent WIT.cnf.jwk from step 7",
+          "final_output": "wpt_sig",
+          "steps": [
+            {
+              "label": "1. What Is a WIMSE Workload Proof Token (WPT)?",
+              "value": "A WPT is a short-lived, audience-bound proof-of-possession JWT (typ: wpt+jwt — per draft-ietf-wimse-wpt) that the sub-agent generates by signing with its workload private key. The corresponding public key was pinned in cnf.jwk of the sub-agent's WIT in step 7. The WPT answers: 'I hold the private key for the WIT identified by wth, and I am making this specific request right now.'\n\nIt is analogous to a DPoP proof but bound to a long-lived WIT-pinned key rather than an ephemeral key pair.\n\nThe HTTP header carrying this token is named 'Workload-Proof-Token' (not 'Wimse-Workload-Proof' or any 'DPoP'-style name)."
+            },
+            {
+              "label": "2. WPT Header",
+              "value": "{\n  \"alg\": \"ES256\",            // MUST match the alg of the WIT's cnf.jwk\n  \"typ\": \"wpt+jwt\",\n  \"kid\": \"sub-agent-key-1\"\n}\n\nNote: per draft-ietf-wimse-wpt, the WPT does not need to embed the pubkey in its header — cnf.jwk in the referenced WIT (step 7) is the authoritative source. Some implementations include jwk redundantly for self-containment; omitted here for clarity."
+            },
+            {
+              "label": "3. WPT Payload — Audience-Bound, Token-Bound, Request-Bound",
+              "value": "{\n  \"aud\": \"https://mcp.example.org\",\n  \"iat\": 1749200251,\n  \"exp\": 1749200260,        // ~10-second lifetime\n  \"jti\": \"wpt-subagent-mcp-001\",\n  \"wth\": \"sha256-H8YsFOTXUlBFAgQZZg5lMePpmMEfzDwTxTbq3KoqxI\",  // base64url(SHA-256(ASCII(sub-agent WIT)))\n  \"what\": \"{jose-sha256-post-body}\",          // optional: identifies the protected resource\n  \"wha\": \"$wha-hash-of-jsonrpc-body$\"         // optional: hash of HTTP body for request binding\n}\n\nwth binds the WPT to the sub-agent's specific WIT (created in step 7). Without that WIT existing, wth would have nothing meaningful to hash."
+            },
+            {
+              "label": "4. MCP Server Validation Steps",
+              "value": "MCP validates two credentials in parallel — T2 (delegation evidence) and the WPT (workload PoP):\n\nWPT side:\n1. Look up the sub-agent's WIT (presented via a separate header by the sub-agent, or fetched by some other mechanism agreed by the deployment)\n2. Verify the WPT signature using the WIT's cnf.jwk\n3. Compute SHA-256(ASCII(WIT)) → must equal WPT.wth\n4. Verify WPT.aud == 'https://mcp.example.org'\n5. Verify WPT.exp not expired (~10s window) and WPT.iat is recent\n6. Verify WPT.jti not in replay cache\n7. (If present) verify WPT.wha matches SHA-256 of the actual request body\n\nT2 (txn-token) side:\n8. Verify T2 signature using AS public key from JWKS\n9. Verify T2.aud == 'https://mcp.example.org'\n10. Walk T2.act chain — innermost act.sub is the most recent actor (the sub-agent)\n11. Verify that innermost act.sub matches the sub of the WIT referenced by wth — i.e., the workload presenting the WPT is the last actor in the delegation\n12. Check T2.scope ⊇ what's required, T2.txn not in replay cache, T2.exp not expired\n\nIf all checks pass: authorize and execute the tool call."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "WIMSE Workload Proof Token (WPT)",
+          "typ": "wpt+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndwdCtqd3QiLCJraWQiOiJzdWItYWdlbnQta2V5LTEifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlLm9yZyIsImV4cCI6MTc0OTIwMDI2MCwianRpIjoid3B0LXN1YmFnZW50LW1jcC0wMDEiLCJpYXQiOjE3NDkyMDAyNTEsIndoYXQiOiJ7am9zZS1zaGEyNTYtcG9zdC1ib2R5fSIsIndoYSI6IiR3aGEtaGFzaC1vZi1qc29ucnBjLWJvZHkkIiwid3RoIjoic2hhMjU2LUg4WXNGT1RYVWxCRkFnUVpaZzVsTWVQcG1NRWZ6RHdUeFRicTNLb3F4SSJ9.wpt_sig",
+          "header": {
+            "alg": "ES256",
+            "typ": "wpt+jwt",
+            "kid": "sub-agent-key-1"
+          },
+          "payload": {
+            "aud": "https://mcp.example.org",
+            "iat": 1749200251,
+            "exp": 1749200260,
+            "jti": "wpt-subagent-mcp-001",
+            "wth": "sha256-H8YsFOTXUlBFAgQZZg5lMePpmMEfzDwTxTbq3KoqxI",
+            "what": "{jose-sha256-post-body}",
+            "wha": "$wha-hash-of-jsonrpc-body$"
+          },
+          "signature_b64": "wpt_sig"
+        }
+      ],
+      "explanation": "The sub-agent calls the MCP server with transaction token T2 in the Authorization header (which encodes the full delegation: sub=Alice, act=Orchestrator→Sub-Agent, aud=MCP, scope=read:customer-data) and a WIMSE Workload Proof Token in the Workload-Proof-Token header (proving control of the workload key bound in the sub-agent's WIT via cnf.jwk). MCP verifies both credentials: T2 establishes the delegation chain is valid for this audience and scope; the WPT proves the caller is the workload at the leaf of the delegation chain, not a token thief. On success, the MCP tool returns the Q2 retention metrics.",
+      "annotations": [
+        "Header name is 'Workload-Proof-Token' per draft-ietf-wimse-wpt-01 — not 'Wimse-Workload-Proof' or 'DPoP'.",
+        "typ value is 'wpt+jwt' per draft-ietf-wimse-wpt-01 (media type application/wpt+jwt).",
+        "The WPT is bound to the WIT, not to the SVID. SPIRE-issued SVIDs are the platform-layer credential; the WIT (cnf.jwk) is the OAuth-layer key binding the WPT proves possession of.",
+        "Without the WPT, a stolen T2 could be replayed by any process. With the WPT, an attacker would also need the sub-agent's workload private key — which never leaves the SPIRE-attested node.",
+        "MCP does not need to contact the AS to validate T2 or the WPT — both are self-contained JWTs, verifiable with the AS JWKS (for T2) and the sub-agent's WIT (for the WPT).",
+        "KLRC §9.2.1 introduces WPTs as the application-layer PoP mechanism and §10.4 covers transaction-token downscoping. WPT claim semantics (aud, exp, jti, wth, what, wha) are defined by draft-ietf-wimse-wpt, not by KLRC. KLRC §9.2.3 warns implementations to consider replay if tokens are accepted outside their intended context — the rationale for the WPT+txn-token pairing shown here."
+      ]
+    }
+  ]
+}

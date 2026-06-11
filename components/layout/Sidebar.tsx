@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Key, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Key, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -15,10 +15,11 @@ interface NavItem {
 interface NavSection {
   title: string;
   color: string;
+  icon?: "key" | "bot";
   items: NavItem[];
 }
 
-const NAV: NavSection[] = [
+const PROTOCOL_NAV: NavSection[] = [
   {
     title: "OAuth 1.0a",
     color: "text-orange-400",
@@ -112,6 +113,26 @@ const NAV: NavSection[] = [
   },
 ];
 
+const AGENT_FLOW_NAV: NavSection[] = [
+  {
+    title: "AI Agent Auth (KLRC)",
+    color: "text-emerald-400",
+    icon: "bot",
+    items: [
+      { label: "End-to-End Delegation Chain", href: "/agent-flows/klrc-aiagent-auth" },
+    ],
+  },
+  {
+    title: "Actor Profile Delegation",
+    color: "text-lime-400",
+    icon: "bot",
+    items: [
+      { label: "Service-to-Service (baseline)", href: "/agent-flows/actor-profile/service-to-service" },
+      { label: "Cross-Domain AI Agent", href: "/agent-flows/actor-profile/cross-domain-ai-agent" },
+    ],
+  },
+];
+
 function SidebarSection({ section, defaultOpen }: { section: NavSection; defaultOpen: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(defaultOpen);
@@ -126,7 +147,11 @@ function SidebarSection({ section, defaultOpen }: { section: NavSection; default
           isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <Key className={cn("h-4 w-4 shrink-0", section.color)} />
+        {section.icon === "bot" ? (
+          <Bot className={cn("h-4 w-4 shrink-0", section.color)} />
+        ) : (
+          <Key className={cn("h-4 w-4 shrink-0", section.color)} />
+        )}
         <span className="flex-1 text-left">{section.title}</span>
         {open ? (
           <ChevronDown className="h-3.5 w-3.5 opacity-50" />
@@ -199,9 +224,19 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-4 px-3">
         <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+          Agent Flows
+        </p>
+        {AGENT_FLOW_NAV.map((section) => {
+          const defaultOpen = section.items.some((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+          return (
+            <SidebarSection key={section.title} section={section} defaultOpen={defaultOpen || true} />
+          );
+        })}
+
+        <p className="px-3 pt-4 pb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
           Protocols
         </p>
-        {NAV.map((section) => {
+        {PROTOCOL_NAV.map((section) => {
           const defaultOpen = section.items.some((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
           return (
             <SidebarSection key={section.title} section={section} defaultOpen={defaultOpen || true} />

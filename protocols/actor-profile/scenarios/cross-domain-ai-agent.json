@@ -1,0 +1,673 @@
+{
+  "id": "actor-profile-cross-domain-ai-agent",
+  "title": "OAuth Actor Profile — Cross-Domain AI Agent Flow",
+  "description": "Cross-trust-domain AI agent delegation (Appendix B of draft-mcguinness-oauth-actor-profile-00). Alice's travel-assistant agent books a trip on her behalf, with the request crossing from the enterprise trust domain into the travel-provider trust domain and then into the provider's internal service mesh. Tokens transform: ID Token → ID-JAG → Access Token → Transaction Token. Across every hop, `sub` stays Alice and the `act` claim grows a new outermost actor while preserving prior hops as inner actors. This is the actor profile's full multi-hop, multi-domain story.",
+  "rfc": "draft-mcguinness-oauth-actor-profile-00",
+  "specUrl": "https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-00.html#name-cross-domain-ai-agent-flow-",
+  "relatedSpecs": [
+    { "label": "ID-JAG (draft-ietf-oauth-identity-assertion-authz-grant)", "url": "https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/" },
+    { "label": "RFC 7523 JWT Bearer Grant", "url": "https://www.rfc-editor.org/rfc/rfc7523" },
+    { "label": "RFC 8693 Token Exchange", "url": "https://www.rfc-editor.org/rfc/rfc8693" },
+    { "label": "RFC 9449 DPoP", "url": "https://www.rfc-editor.org/rfc/rfc9449" },
+    { "label": "Transaction Tokens (draft)", "url": "https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/" },
+    { "label": "WIMSE Workload Identity", "url": "https://datatracker.ietf.org/doc/html/draft-ietf-wimse-workload-id-and-auth-framework" }
+  ],
+  "category": "Actor Profile",
+  "participants": [
+    { "id": "alice",     "label": "Alice",                "type": "user"   },
+    { "id": "agent",     "label": "Travel Assistant",     "type": "client" },
+    { "id": "ent_as",    "label": "Enterprise IdP AS",    "type": "idp"    },
+    { "id": "tp_as",     "label": "Travel Provider AS",   "type": "idp"    },
+    { "id": "booking",   "label": "Booking Tool",         "type": "server" },
+    { "id": "tts",       "label": "Travel Provider TTS",  "type": "kms"    },
+    { "id": "inventory", "label": "Inventory Service",    "type": "server" }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "alice",
+      "to": "ent_as",
+      "label": "Authenticate → ID Token",
+      "method": "POST",
+      "url": "https://as.enterprise.example/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": "as.enterprise.example"
+      },
+      "request_body": "grant_type=authorization_code\n&code=<auth-code-after-alice-login>\n&client_id=https%3A%2F%2Fagents.enterprise.example%2Ftravel-assistant\n&redirect_uri=https%3A%2F%2Fagents.enterprise.example%2Fcb",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "id_token": "<alice-id-token>",
+        "token_type": "Bearer",
+        "expires_in": 3600
+      },
+      "artifacts": [],
+      "tokens": [
+        {
+          "name": "ID Token (Alice)",
+          "typ": "JWT",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2FzLmVudGVycHJpc2UuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vaWRwLmVudGVycHJpc2UuZXhhbXBsZS91c2Vycy9hbGljZSIsImF1ZCI6Imh0dHBzOi8vYWdlbnRzLmVudGVycHJpc2UuZXhhbXBsZS90cmF2ZWwtYXNzaXN0YW50IiwiZXhwIjoxNzQzMzc5MjAwLCJpYXQiOjE3NDMzNzU2MDB9.SIGNATURE_ID_TOKEN",
+          "header": { "alg": "RS256", "typ": "JWT" },
+          "payload": {
+            "iss": "https://as.enterprise.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "aud": "https://agents.enterprise.example/travel-assistant",
+            "exp": 1743379200,
+            "iat": 1743375600
+          },
+          "signature_b64": "SIGNATURE_ID_TOKEN"
+        }
+      ],
+      "explanation": "Alice authenticates to the Enterprise IdP AS via a standard OIDC Authorization Code flow. The AS issues an ID Token whose `aud` is the Travel Assistant agent's client identifier. Note: the actor profile is NOT yet in play — an ID Token implicitly identifies a user and does not carry a `sub_profile` claim. The entity type for Alice will be established by the AS in the next step's issued ID-JAG.",
+      "annotations": [
+        "This is plain OIDC. No actor profile claims appear in the ID Token itself.",
+        "The `aud` of the ID Token is the Travel Assistant's client URI — the agent is the OIDC client that initiated Alice's login.",
+        "Appendix B §B.3 — 'An ID Token implicitly identifies a user; the entity type is not carried in a `sub_profile` claim and is established by the AS in subsequent issued tokens (Step 2).'",
+        "The Travel Assistant will now use this ID Token as the `subject_token` in a Token Exchange to obtain an ID-JAG (Step 2)."
+      ],
+      "is_response": false
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "ent_as",
+      "label": "Token Exchange → ID-JAG",
+      "method": "POST",
+      "url": "https://as.enterprise.example/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "<AgentJKT-proof>",
+        "Host": "as.enterprise.example"
+      },
+      "request_body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange\n&subject_token=<alice-id-token>\n&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aid_token\n&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aid-jag\n&audience=https%3A%2F%2Fas.travel-provider.example%2F\n&resource=https%3A%2F%2Fas.travel-provider.example\n&scope=booking%3Acreate\n&client_id=https%3A%2F%2Fagents.enterprise.example%2Ftravel-assistant\n&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer\n&client_assertion=<travel-assistant-client-assertion>\n&actor_token=<travel-assistant-client-assertion>\n&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "issued_token_type": "urn:ietf:params:oauth:token-type:id-jag",
+        "access_token": "<id-jag>",
+        "token_type": "N_A",
+        "expires_in": 3600
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "Token Exchange: subject_token=Alice's ID Token; client_assertion=actor_token=Travel Assistant's RFC 7523 JWT client assertion; DPoP proof bound to AgentJKT",
+          "signing_key_hint": "Enterprise IdP AS signing key (kid=ent-as-2026)",
+          "final_output": "Signed ID-JAG JWT",
+          "steps": [
+            {
+              "label": "1. Authenticate client and validate actor token",
+              "value": "The agent's RFC 7523 JWT serves DUAL purpose: it is the `client_assertion` (proving the agent's identity to the AS) AND the `actor_token` (carrying the agent's identity for the actor profile). Section 6.3.1 of the spec explicitly allows this dual use when the client and actor are the same principal."
+            },
+            {
+              "label": "2. Verify subject token audience matches client",
+              "value": "The ID Token's `aud` (https://agents.enterprise.example/travel-assistant) must equal the authenticated client_id. This proves the agent received this ID Token through Alice's authorized OIDC login — not by sideways access."
+            },
+            {
+              "label": "3. Apply local delegation policy",
+              "value": "The Enterprise AS checks local policy: is the Travel Assistant agent authorized to act for Alice with `booking:create` scope at the Travel Provider? If yes, construct the ID-JAG with Alice as sub and the agent as outermost act."
+            },
+            {
+              "label": "4. Bind to DPoP key",
+              "value": "The issued ID-JAG's top-level cnf.jkt is set to AgentJKT (the key demonstrated in the DPoP proof). This sender-constrains the ID-JAG to whoever holds the agent's private key."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "DPoP Proof (in DPoP header — binds the about-to-be-issued token to AgentJKT)",
+          "typ": "dpop+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiNGY4OFFwLTl3aF8tRTNyMnFGdEZQQUZIQUw1c1RFcVlqV2lscGRIamYxYyIsInkiOiJoeXdpQUFtaUI3MFFNTW1tNUJ2YzJWaW0wU1pZRzdHRG9wbS1pLUg2QU9rIn19.eyJqdGkiOiJkcG9wLTAxOTJlMjE5LWZmNzMtNDhmYS04YjMxLTcyZDgyZTI4M2EyMSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2FzLmVudGVycHJpc2UuZXhhbXBsZS90b2tlbiIsImlhdCI6MTc0MzM3NTU5OH0.SIGNATURE_DPOP_STEP2",
+          "header": {
+            "alg": "ES256",
+            "typ": "dpop+jwt",
+            "jwk": {
+              "kty": "EC",
+              "crv": "P-256",
+              "x": "4f88Qp-9wh_-E3r2qFtFPAFHAL5sTEqYjWilpdHjf1c",
+              "y": "hywiAAmiB70QMMmm5Bvc2Vim0SZYG7GDopm-i-H6AOk"
+            }
+          },
+          "payload": {
+            "jti": "dpop-0192e219-ff73-48fa-8b31-72d82e283a21",
+            "htm": "POST",
+            "htu": "https://as.enterprise.example/token",
+            "iat": 1743375598
+          },
+          "signature_b64": "SIGNATURE_DPOP_STEP2"
+        },
+        {
+          "name": "ID-JAG (delegation chain established)",
+          "typ": "id-jag+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImlkLWphZytqd3QiLCJraWQiOiJlbnQtYXMtMjAyNiJ9.eyJpc3MiOiJodHRwczovL2FzLmVudGVycHJpc2UuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vaWRwLmVudGVycHJpc2UuZXhhbXBsZS91c2Vycy9hbGljZSIsImFjdCI6eyJzdWIiOiJodHRwczovL2FnZW50cy5lbnRlcnByaXNlLmV4YW1wbGUvdHJhdmVsLWFzc2lzdGFudCJ9fQ.SIGNATURE_ID_JAG",
+          "header": { "alg": "RS256", "typ": "id-jag+jwt", "kid": "ent-as-2026" },
+          "payload": {
+            "iss": "https://as.enterprise.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "client_id": "https://agents.enterprise.example/travel-assistant",
+            "azp": "https://agents.enterprise.example/travel-assistant",
+            "aud": "https://as.travel-provider.example/token",
+            "jti": "ent-idj-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "scope": "booking:create",
+            "cnf": { "jkt": "AgentJKT-NzbLsXh8uDCcd7MN" },
+            "act": {
+              "sub": "https://agents.enterprise.example/travel-assistant",
+              "iss": "https://as.enterprise.example",
+              "sub_profile": "ai_agent"
+            }
+          },
+          "signature_b64": "SIGNATURE_ID_JAG"
+        }
+      ],
+      "explanation": "The agent presents Alice's ID Token to the Enterprise IdP AS in an RFC 8693 Token Exchange, requesting an ID-JAG (Identity Assertion JWT Authorization Grant). The agent's own JWT client assertion serves DOUBLE duty per Section 6.3.1: it authenticates the client (RFC 7523) AND supplies the actor identity (`actor_token`). The AS validates everything, applies local delegation policy, and issues the ID-JAG — the first token in this flow with an explicit `act` claim. Crucially, `act.sub_profile` is `ai_agent`, marking this delegation as agentic.",
+      "annotations": [
+        "First appearance of the `act` claim: the agent is now formally recorded as the outermost actor delegated by Alice. The chain is single-hop so far.",
+        "Section 6.3.1 (JWT Client Assertion as actor_token) — when client_id == act.sub, the same RFC 7523 assertion can serve as both `client_assertion` and `actor_token`. This avoids duplicating signed material.",
+        "`sub_profile: \"ai_agent\"` is the actor profile's way of distinguishing AI agents from human users and conventional services. Downstream RSes can apply different policy based on this.",
+        "`aud: \"https://as.travel-provider.example/token\"` — the ID-JAG is audience-restricted to the Travel Provider AS's token endpoint. Only that AS can consume it.",
+        "Top-level cnf.jkt = AgentJKT — the ID-JAG is DPoP-bound to the agent's key. The Travel Provider AS will verify this binding in the next step.",
+        "Appendix B §B.4 — 'The Enterprise IdP AS authenticates the client, verifies the ID Token audience matches that client, and uses local delegation policy to construct the issued ID-JAG.'"
+      ],
+      "is_response": false
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "tp_as",
+      "label": "JWT Bearer → Access Token",
+      "method": "POST",
+      "url": "https://as.travel-provider.example/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "DPoP": "<AgentJKT-proof>",
+        "Host": "as.travel-provider.example"
+      },
+      "request_body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer\n&assertion=<id-jag>\n&scope=booking%3Acreate",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "access_token": "<tp-access-token>",
+        "token_type": "DPoP",
+        "expires_in": 3600,
+        "scope": "booking:create"
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "Inbound: ID-JAG (sub=alice, act.sub=travel-assistant, cnf.jkt=AgentJKT); DPoP proof keyed by AgentJKT",
+          "signing_key_hint": "Travel Provider AS signing key (kid=tp-as-2026)",
+          "final_output": "Signed Access Token JWT",
+          "steps": [
+            {
+              "label": "1. Verify ID-JAG signature & audience",
+              "value": "Validate the ID-JAG's RS256 signature using the Enterprise IdP AS's published JWKS. Confirm `aud` matches this AS's token endpoint."
+            },
+            {
+              "label": "2. Verify DPoP proof against ID-JAG cnf",
+              "value": "The DPoP proof on this request must be signed by the same key whose thumbprint appears in the ID-JAG's top-level `cnf.jkt` (AgentJKT). This proves the same agent that received the ID-JAG is making this request."
+            },
+            {
+              "label": "3. Actor-profile policy check",
+              "value": "Travel Provider AS verifies `act.sub_profile` (ai_agent) is permitted as an actor for the requested scope (booking:create) under local policy. If not allowed, deny."
+            },
+            {
+              "label": "4. Preserve sub and delegation chain",
+              "value": "Per Section 6.5.2 (JWT Access Token Output): sub and sub_profile are preserved verbatim from the ID-JAG. The Travel Provider AS does NOT translate or substitute Alice's enterprise identifier. The act chain is also preserved unchanged."
+            },
+            {
+              "label": "5. Issue new access token",
+              "value": "AT is issued with iss=Travel Provider AS, aud=Travel Provider API, and the preserved delegation chain. cnf.jkt remains AgentJKT — the agent is still the presenter."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "DPoP Proof (in DPoP header — same AgentJKT key as Step 2)",
+          "typ": "dpop+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiNGY4OFFwLTl3aF8tRTNyMnFGdEZQQUZIQUw1c1RFcVlqV2lscGRIamYxYyIsInkiOiJoeXdpQUFtaUI3MFFNTW1tNUJ2YzJWaW0wU1pZRzdHRG9wbS1pLUg2QU9rIn19.eyJqdGkiOiJkcG9wLTBhMTRkOWQwLTM1MGEtNGEzNi1iZjQwLTI0YjEwY2EyZWFkMyIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2FzLnRyYXZlbC1wcm92aWRlci5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzQzMzc1NjA1fQ.SIGNATURE_DPOP_STEP3",
+          "header": {
+            "alg": "ES256",
+            "typ": "dpop+jwt",
+            "jwk": {
+              "kty": "EC",
+              "crv": "P-256",
+              "x": "4f88Qp-9wh_-E3r2qFtFPAFHAL5sTEqYjWilpdHjf1c",
+              "y": "hywiAAmiB70QMMmm5Bvc2Vim0SZYG7GDopm-i-H6AOk"
+            }
+          },
+          "payload": {
+            "jti": "dpop-0a14d9d0-350a-4a36-bf40-24b10ca2ead3",
+            "htm": "POST",
+            "htu": "https://as.travel-provider.example/token",
+            "iat": 1743375605
+          },
+          "signature_b64": "SIGNATURE_DPOP_STEP3"
+        },
+        {
+          "name": "ID-JAG (presented as JWT Bearer assertion — INPUT)",
+          "typ": "id-jag+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImlkLWphZytqd3QiLCJraWQiOiJlbnQtYXMtMjAyNiJ9.eyJpc3MiOiJodHRwczovL2FzLmVudGVycHJpc2UuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vaWRwLmVudGVycHJpc2UuZXhhbXBsZS91c2Vycy9hbGljZSIsImFjdCI6eyJzdWIiOiJodHRwczovL2FnZW50cy5lbnRlcnByaXNlLmV4YW1wbGUvdHJhdmVsLWFzc2lzdGFudCJ9fQ.SIGNATURE_ID_JAG",
+          "header": { "alg": "RS256", "typ": "id-jag+jwt", "kid": "ent-as-2026" },
+          "payload": {
+            "iss": "https://as.enterprise.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "client_id": "https://agents.enterprise.example/travel-assistant",
+            "azp": "https://agents.enterprise.example/travel-assistant",
+            "aud": "https://as.travel-provider.example/token",
+            "jti": "ent-idj-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "scope": "booking:create",
+            "cnf": { "jkt": "AgentJKT-NzbLsXh8uDCcd7MN" },
+            "act": {
+              "sub": "https://agents.enterprise.example/travel-assistant",
+              "iss": "https://as.enterprise.example",
+              "sub_profile": "ai_agent"
+            }
+          },
+          "signature_b64": "SIGNATURE_ID_JAG"
+        },
+        {
+          "name": "Access Token (chain preserved — OUTPUT)",
+          "typ": "at+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6InRwLWFzLTIwMjYifQ.eyJpc3MiOiJodHRwczovL2FzLnRyYXZlbC1wcm92aWRlci5leGFtcGxlIiwic3ViIjoiaHR0cHM6Ly9pZHAuZW50ZXJwcmlzZS5leGFtcGxlL3VzZXJzL2FsaWNlIiwiYWN0Ijp7InN1YiI6Imh0dHBzOi8vYWdlbnRzLmVudGVycHJpc2UuZXhhbXBsZS90cmF2ZWwtYXNzaXN0YW50In19.SIGNATURE_TP_AT",
+          "header": { "alg": "RS256", "typ": "at+jwt", "kid": "tp-as-2026" },
+          "payload": {
+            "iss": "https://as.travel-provider.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "client_id": "https://agents.enterprise.example/travel-assistant",
+            "azp": "https://agents.enterprise.example/travel-assistant",
+            "aud": "https://api.travel-provider.example",
+            "jti": "tp-at-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "scope": "booking:create",
+            "cnf": { "jkt": "AgentJKT-NzbLsXh8uDCcd7MN" },
+            "act": {
+              "sub": "https://agents.enterprise.example/travel-assistant",
+              "iss": "https://as.enterprise.example",
+              "sub_profile": "ai_agent"
+            }
+          },
+          "signature_b64": "SIGNATURE_TP_AT"
+        }
+      ],
+      "explanation": "The agent crosses the trust-domain boundary by presenting the ID-JAG as a JWT Bearer authorization grant (RFC 7523) to the Travel Provider AS. The Travel Provider AS performs actor-profile processing: verifies the DPoP-bound `cnf` matches the presented key, checks that `ai_agent` is permitted as an actor for the requested scope, and issues an access token that PRESERVES the inbound delegation chain verbatim. Alice's enterprise `sub` is NOT translated to a provider-local identifier — the spec is explicit that the Travel Provider AS must keep her enterprise URI as-is.",
+      "annotations": [
+        "Cross-domain boundary crossed: `iss` changes from Enterprise AS to Travel Provider AS, but `sub` (Alice) is preserved verbatim. The actor profile insists on this — no subject translation.",
+        "Section 6.5.2 — 'Alice's sub and sub_profile are preserved verbatim from the ID-JAG. The Travel Provider AS does not translate or substitute the enterprise subject identifier.'",
+        "`client_id` and `azp` reflect the OAuth client identity (the agent). They appear here because the agent is BOTH the asserting client and the actor — they happen to be the same URI, but they don't replace `act.sub` as the authoritative delegated-actor identifier.",
+        "Top-level `cnf.jkt` is still `AgentJKT`. The presenter has NOT changed — the agent will use this AT directly in Step 4.",
+        "The `act` chain is still single-hop. It does not gain a new outermost actor here because no new presenter takes over — the AS only re-issues for a new audience."
+      ],
+      "is_response": false
+    },
+    {
+      "step": 4,
+      "from": "agent",
+      "to": "booking",
+      "label": "POST /bookings + DPoP",
+      "method": "POST",
+      "url": "https://api.travel-provider.example/bookings",
+      "request_headers": {
+        "Authorization": "DPoP <tp-access-token>",
+        "DPoP": "<AgentJKT-proof>",
+        "Content-Type": "application/json",
+        "Host": "api.travel-provider.example"
+      },
+      "request_body": {
+        "origin": "SFO",
+        "destination": "NYC",
+        "depart": "2026-04-15"
+      },
+      "response_status": 202,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "status": "checking-inventory",
+        "request_id": "br-20260401-7714"
+      },
+      "artifacts": [],
+      "tokens": [
+        {
+          "name": "Access Token (in Authorization: DPoP header)",
+          "typ": "at+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6InRwLWFzLTIwMjYifQ.eyJpc3MiOiJodHRwczovL2FzLnRyYXZlbC1wcm92aWRlci5leGFtcGxlIiwic3ViIjoiaHR0cHM6Ly9pZHAuZW50ZXJwcmlzZS5leGFtcGxlL3VzZXJzL2FsaWNlIiwiYWN0Ijp7InN1YiI6Imh0dHBzOi8vYWdlbnRzLmVudGVycHJpc2UuZXhhbXBsZS90cmF2ZWwtYXNzaXN0YW50In19.SIGNATURE_TP_AT",
+          "header": { "alg": "RS256", "typ": "at+jwt", "kid": "tp-as-2026" },
+          "payload": {
+            "iss": "https://as.travel-provider.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "client_id": "https://agents.enterprise.example/travel-assistant",
+            "azp": "https://agents.enterprise.example/travel-assistant",
+            "aud": "https://api.travel-provider.example",
+            "jti": "tp-at-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "scope": "booking:create",
+            "cnf": { "jkt": "AgentJKT-NzbLsXh8uDCcd7MN" },
+            "act": {
+              "sub": "https://agents.enterprise.example/travel-assistant",
+              "iss": "https://as.enterprise.example",
+              "sub_profile": "ai_agent"
+            }
+          },
+          "signature_b64": "SIGNATURE_TP_AT"
+        },
+        {
+          "name": "DPoP Proof (in DPoP header)",
+          "typ": "dpop+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiNGY4OFFwLTl3aF8tRTNyMnFGdEZQQUZIQUw1c1RFcVlqV2lscGRIamYxYyIsInkiOiJoeXdpQUFtaUI3MFFNTW1tNUJ2YzJWaW0wU1pZRzdHRG9wbS1pLUg2QU9rIn19.eyJqdGkiOiJkcG9wLTRkOTNiZWFhLTcyMzgtNDcxNS04N2JjLWQyMTFlMjdmMjBlMyIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2FwaS50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZS9ib29raW5ncyIsImlhdCI6MTc0MzM3NTYyMCwiYXRoIjoiM2RHWnVtY1pNakJxRG9pZ09FOG1FUVdYTm5JNTJ3eXVRWVZldHRzczh1MCJ9.SIGNATURE_DPOP_PROOF",
+          "header": {
+            "alg": "ES256",
+            "typ": "dpop+jwt",
+            "jwk": {
+              "kty": "EC",
+              "crv": "P-256",
+              "x": "4f88Qp-9wh_-E3r2qFtFPAFHAL5sTEqYjWilpdHjf1c",
+              "y": "hywiAAmiB70QMMmm5Bvc2Vim0SZYG7GDopm-i-H6AOk"
+            }
+          },
+          "payload": {
+            "jti": "dpop-4d93beaa-7238-4715-87bc-d211e27f20e3",
+            "htm": "POST",
+            "htu": "https://api.travel-provider.example/bookings",
+            "iat": 1743375620,
+            "ath": "3dGZumcZMjBqDoigOE8mEQWXNnI52wyuQYVettss8u0"
+          },
+          "signature_b64": "SIGNATURE_DPOP_PROOF"
+        }
+      ],
+      "explanation": "The agent calls the Booking Tool API, presenting the access token in the `Authorization: DPoP` header and a DPoP proof JWT in the `DPoP` header. The proof is freshly signed by AgentJKT for THIS request: `htm` (POST) and `htu` (booking URL) commit the proof to this specific HTTP call, and `ath` is the base64url-encoded SHA-256 of the access token — binding the proof to that exact token. The Booking Tool verifies the proof's signature against the embedded `jwk`, confirms the JWK thumbprint equals the AT's `cnf.jkt` (AgentJKT-NzbLsXh8uDCcd7MN), and only then trusts the AT. The Booking Tool authorizes based on the (`sub`, outermost `act.sub`) pair per Section 8: it evaluates Alice (the human) together with the Travel Assistant (the AI agent) for `booking:create`. It checks `act.sub_profile` (`ai_agent`) against `entity_profiles_supported.actor` from its AS metadata to confirm AI agents are policy-allowed actors here.",
+      "annotations": [
+        "Section 8 (Resource Server Processing) — RS authorization MUST consider both `sub` and the outermost `act.sub`. Evaluating only one is insufficient because the policy might allow Alice to book but not Alice-via-an-AI-agent (or vice versa).",
+        "`act.sub_profile: ai_agent` lets the RS apply different policy for AI-driven requests vs. human-driven requests — e.g., a daily spending cap.",
+        "The DPoP proof binds this specific HTTP request (method+URL+nonce) to the AT, preventing token replay by an attacker who steals the AT in transit.",
+        "Notice the AT cannot be reused for internal calls by the Booking Tool — it's locked to AgentJKT. That's exactly why Step 5 exists.",
+        "Appendix B §B.6 — 'The Booking Tool RS applies authorization of the (sub, outermost act.sub) pair.'"
+      ],
+      "is_response": false
+    },
+    {
+      "step": 5,
+      "from": "booking",
+      "to": "tts",
+      "label": "Token Exchange → TxToken",
+      "method": "POST",
+      "url": "https://tts.travel-provider.example/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Workload-Proof-Token": "<tool-wpt-with-wth-and-ath>",
+        "Host": "tts.travel-provider.example"
+      },
+      "request_body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange\n&subject_token=<tp-access-token>\n&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token\n&actor_token=<booking-tool-wit>\n&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt\n&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Atxn_token\n&audience=https%3A%2F%2Ftravel-provider.example\n&scope=inventory%3Acheck\n&rctx=%7B%22req_ip%22%3A%22198.51.100.42%22%7D",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "issued_token_type": "urn:ietf:params:oauth:token-type:txn_token",
+        "access_token": "<txn-token>",
+        "token_type": "N_A",
+        "expires_in": 100
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "Inbound subject_token: AT (sub=alice, act.sub=travel-assistant, cnf.jkt=AgentJKT). Inbound actor_token: Booking Tool WIT (cnf.jkt=ToolJKT). Companion WPT proves possession of ToolJKT.",
+          "signing_key_hint": "Travel Provider TTS signing key",
+          "final_output": "Signed Transaction Token JWT — new outermost act, prior chain nested",
+          "steps": [
+            {
+              "label": "1. Validate subject token chain",
+              "value": "Verify the inbound AT's signature and read its delegation chain: sub=Alice (user) ← act.sub=Travel Assistant (ai_agent). Single-hop."
+            },
+            {
+              "label": "2. Authenticate requesting workload (Booking Tool)",
+              "value": "The actor_token is the Booking Tool's WIMSE WIT. The Workload-Proof-Token (WPT) proves the Booking Tool holds the WIT's confirmation key (ToolJKT). The WPT also binds to the inbound AT hash (ath) for replay protection."
+            },
+            {
+              "label": "3. Construct new outermost act",
+              "value": "Per Section 7.4 (Transaction Token Output Rules): create a NEW outermost act object for the Booking Tool (sub_profile=service) and NEST the prior act chain beneath it. The previous outermost (Travel Assistant) becomes act.act."
+            },
+            {
+              "label": "4. Rotate presenter key",
+              "value": "Top-level cnf.jkt rotates from AgentJKT to ToolJKT — the Booking Tool is now the presenter. From here on, only whoever holds ToolJKT can present this TxToken."
+            },
+            {
+              "label": "5. Set req_wl and apply tctx/rctx",
+              "value": "req_wl is set to the authenticated Booking Tool URI. tctx (transaction context) and rctx (request context, including req_ip) are stamped from the exchange request for the downstream RS to use in authorization."
+            },
+            {
+              "label": "6. Sign Transaction Token",
+              "value": "Final JWT signed by TTS. Short expiry (100s) — TxTokens are intended for single-transaction internal use."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "WIT — Booking Tool Workload Identity Token (sent as actor_token)",
+          "typ": "wimse-id+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndpbXNlLWlkK2p3dCIsImtpZCI6IndsLWlkcC0yMDI2In0.eyJpc3MiOiJodHRwczovL3dvcmtsb2FkLWlkcC50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vdG9vbHMudHJhdmVsLXByb3ZpZGVyLmV4YW1wbGUvYm9va2luZy10b29sIiwidHJ1c3RfZG9tYWluIjoidHJhdmVsLXByb3ZpZGVyLmV4YW1wbGUiLCJjbmYiOnsiamt0IjoiVG9vbEpLVC0wWmNPQ09SWk5ZeTlaaEhpIn19.SIGNATURE_BOOKING_WIT",
+          "header": {
+            "alg": "RS256",
+            "typ": "wimse-id+jwt",
+            "kid": "wl-idp-2026"
+          },
+          "payload": {
+            "iss": "https://workload-idp.travel-provider.example",
+            "sub": "https://tools.travel-provider.example/booking-tool",
+            "trust_domain": "travel-provider.example",
+            "jti": "wit-booking-tool-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "cnf": { "jkt": "ToolJKT-0ZcOCORZNYy9ZhHi" }
+          },
+          "signature_b64": "SIGNATURE_BOOKING_WIT"
+        },
+        {
+          "name": "WPT — Workload Proof Token (in Workload-Proof-Token header)",
+          "typ": "wpt+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndwdCtqd3QiLCJraWQiOiJUb29sSktULTBaY09DT1JaTll5OVpoSGkifQ.eyJqdGkiOiJ3cHQtY2ExNjk0YzAtZGUyMS00MDdjLTk0ODktMTYwMDViNDcwNGQ4IiwiaXNzIjoiaHR0cHM6Ly90b29scy50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZS9ib29raW5nLXRvb2wiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly90dHMudHJhdmVsLXByb3ZpZGVyLmV4YW1wbGUvdG9rZW4iLCJpYXQiOjE3NDMzNzU2NDgsIndoIjoidkVMSDNiczF6cWQ4QkE0WTRyN1ZGV1ZONlF6c1U2VWlnYzVRZWFDdkdLOCIsImF0aCI6IjNkR1p1bWNaTWpCcURvaWdPRThtRVFXWE5uSTUyd3l1UVlWZXR0c3M4dTAifQ.SIGNATURE_BOOKING_WPT",
+          "header": {
+            "alg": "ES256",
+            "typ": "wpt+jwt",
+            "kid": "ToolJKT-0ZcOCORZNYy9ZhHi"
+          },
+          "payload": {
+            "jti": "wpt-ca1694c0-de21-407c-9489-16005b4704d8",
+            "iss": "https://tools.travel-provider.example/booking-tool",
+            "htm": "POST",
+            "htu": "https://tts.travel-provider.example/token",
+            "iat": 1743375648,
+            "wth": "vELH3bs1zqd8BA4Y4r7VFWVN6QzsU6Uigc5QeaCvGK8",
+            "ath": "3dGZumcZMjBqDoigOE8mEQWXNnI52wyuQYVettss8u0"
+          },
+          "signature_b64": "SIGNATURE_BOOKING_WPT"
+        },
+        {
+          "name": "Transaction Token (Booking Tool outer, Travel Assistant inner)",
+          "typ": "txn-token+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6InR4bi10b2tlbitqd3QifQ.eyJpc3MiOiJodHRwczovL3R0cy50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vaWRwLmVudGVycHJpc2UuZXhhbXBsZS91c2Vycy9hbGljZSIsImFjdCI6eyJzdWIiOiJodHRwczovL3Rvb2xzLnRyYXZlbC1wcm92aWRlci5leGFtcGxlL2Jvb2tpbmctdG9vbCIsImFjdCI6eyJzdWIiOiJodHRwczovL2FnZW50cy5lbnRlcnByaXNlLmV4YW1wbGUvdHJhdmVsLWFzc2lzdGFudCJ9fX0.SIGNATURE_TXN",
+          "header": { "alg": "RS256", "typ": "txn-token+jwt" },
+          "payload": {
+            "iss": "https://tts.travel-provider.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "scope": "inventory:check",
+            "req_wl": "https://tools.travel-provider.example/booking-tool",
+            "aud": "https://travel-provider.example",
+            "jti": "txn-tok-20260401-001",
+            "txn": "550e8400-e29b-41d4-a716-446655440001",
+            "exp": 1743375750,
+            "iat": 1743375650,
+            "tctx": {
+              "action": "check-availability",
+              "origin": "SFO",
+              "destination": "NYC",
+              "depart": "2026-04-15"
+            },
+            "rctx": { "req_ip": "198.51.100.42" },
+            "cnf": { "jkt": "ToolJKT-0ZcOCORZNYy9ZhHi" },
+            "act": {
+              "sub": "https://tools.travel-provider.example/booking-tool",
+              "iss": "https://as.travel-provider.example",
+              "sub_profile": "service",
+              "act": {
+                "sub": "https://agents.enterprise.example/travel-assistant",
+                "iss": "https://as.enterprise.example",
+                "sub_profile": "ai_agent"
+              }
+            }
+          },
+          "signature_b64": "SIGNATURE_TXN"
+        }
+      ],
+      "explanation": "The Booking Tool can't reuse the inbound AT for internal calls — it's DPoP-bound to AgentJKT (the agent's key), which the Booking Tool does not hold. It exchanges the AT at the Travel Provider TTS for a Transaction Token. The TTS receives the Booking Tool's WIMSE WIT as the `actor_token` and validates a WPT for proof-of-possession. Critically: the TTS preserves the inbound chain as an INNER `act` and adds a NEW OUTERMOST `act` for the Booking Tool. Presenter key rotates from AgentJKT to ToolJKT.",
+      "annotations": [
+        "This is the heart of the actor profile: a NEW outermost actor is added at every hop where the presenter changes, and the prior chain is NESTED beneath it. The chain now has two hops: Booking Tool (outer) and Travel Assistant (inner).",
+        "Section 7.4 (Transaction Token Output Rules) — TTS preserves sub and sub_profile, sets req_wl, and creates a new outermost act while nesting the inbound act beneath it.",
+        "Presenter binding rotates here for the first and only time in this flow. cnf.jkt goes from AgentJKT to ToolJKT.",
+        "The WIT/WPT pattern (from WIMSE) plays the same role as DPoP, but for workload-to-workload calls. WIT = identity. WPT = proof of possession. They together substitute for DPoP at the workload tier.",
+        "Notice `req_wl` and outermost `act.sub` are the same URI here. The spec allows them to differ in deployments where the requesting workload is different from the represented actor; in this flow they coincide.",
+        "tctx carries the transaction's business intent (action + origin/destination/date). rctx carries client request context (IP). Both are stamped into the immutable signed token for downstream RS evaluation.",
+        "Short expiry (100s) — TxTokens are intentionally short-lived to limit replay window."
+      ],
+      "is_response": false
+    },
+    {
+      "step": 6,
+      "from": "booking",
+      "to": "inventory",
+      "label": "GET /inventory + TxToken",
+      "method": "GET",
+      "url": "https://internal.travel-provider.example/inventory?origin=SFO&dest=NYC&depart=2026-04-15",
+      "request_headers": {
+        "Txn-Token": "<txn-token>",
+        "Workload-Identity-Token": "<booking-tool-wit>",
+        "Workload-Proof-Token": "<tool-wpt-with-wth-and-tth>",
+        "Host": "internal.travel-provider.example"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "available": true,
+        "flights": [
+          { "id": "TP-SFO-NYC-0815", "fare_class": "Y", "depart": "2026-04-15T08:15Z" }
+        ]
+      },
+      "artifacts": [],
+      "tokens": [
+        {
+          "name": "Transaction Token (in Txn-Token header — chain: Alice ← Booking Tool ← Travel Assistant)",
+          "typ": "txn-token+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6InR4bi10b2tlbitqd3QifQ.eyJpc3MiOiJodHRwczovL3R0cy50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vaWRwLmVudGVycHJpc2UuZXhhbXBsZS91c2Vycy9hbGljZSIsImFjdCI6eyJzdWIiOiJodHRwczovL3Rvb2xzLnRyYXZlbC1wcm92aWRlci5leGFtcGxlL2Jvb2tpbmctdG9vbCIsImFjdCI6eyJzdWIiOiJodHRwczovL2FnZW50cy5lbnRlcnByaXNlLmV4YW1wbGUvdHJhdmVsLWFzc2lzdGFudCJ9fX0.SIGNATURE_TXN",
+          "header": { "alg": "RS256", "typ": "txn-token+jwt" },
+          "payload": {
+            "iss": "https://tts.travel-provider.example",
+            "sub": "https://idp.enterprise.example/users/alice",
+            "sub_profile": "user",
+            "scope": "inventory:check",
+            "req_wl": "https://tools.travel-provider.example/booking-tool",
+            "aud": "https://travel-provider.example",
+            "jti": "txn-tok-20260401-001",
+            "txn": "550e8400-e29b-41d4-a716-446655440001",
+            "exp": 1743375750,
+            "iat": 1743375650,
+            "tctx": {
+              "action": "check-availability",
+              "origin": "SFO",
+              "destination": "NYC",
+              "depart": "2026-04-15"
+            },
+            "rctx": { "req_ip": "198.51.100.42" },
+            "cnf": { "jkt": "ToolJKT-0ZcOCORZNYy9ZhHi" },
+            "act": {
+              "sub": "https://tools.travel-provider.example/booking-tool",
+              "iss": "https://as.travel-provider.example",
+              "sub_profile": "service",
+              "act": {
+                "sub": "https://agents.enterprise.example/travel-assistant",
+                "iss": "https://as.enterprise.example",
+                "sub_profile": "ai_agent"
+              }
+            }
+          },
+          "signature_b64": "SIGNATURE_TXN"
+        },
+        {
+          "name": "WIT — Booking Tool Workload Identity Token (in Workload-Identity-Token header)",
+          "typ": "wimse-id+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndpbXNlLWlkK2p3dCIsImtpZCI6IndsLWlkcC0yMDI2In0.eyJpc3MiOiJodHRwczovL3dvcmtsb2FkLWlkcC50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZSIsInN1YiI6Imh0dHBzOi8vdG9vbHMudHJhdmVsLXByb3ZpZGVyLmV4YW1wbGUvYm9va2luZy10b29sIiwidHJ1c3RfZG9tYWluIjoidHJhdmVsLXByb3ZpZGVyLmV4YW1wbGUiLCJjbmYiOnsiamt0IjoiVG9vbEpLVC0wWmNPQ09SWk5ZeTlaaEhpIn19.SIGNATURE_BOOKING_WIT",
+          "header": {
+            "alg": "RS256",
+            "typ": "wimse-id+jwt",
+            "kid": "wl-idp-2026"
+          },
+          "payload": {
+            "iss": "https://workload-idp.travel-provider.example",
+            "sub": "https://tools.travel-provider.example/booking-tool",
+            "trust_domain": "travel-provider.example",
+            "jti": "wit-booking-tool-20260401-001",
+            "exp": 1743379200,
+            "iat": 1743375600,
+            "cnf": { "jkt": "ToolJKT-0ZcOCORZNYy9ZhHi" }
+          },
+          "signature_b64": "SIGNATURE_BOOKING_WIT"
+        },
+        {
+          "name": "WPT — Workload Proof Token (in Workload-Proof-Token header, binds wth + tth)",
+          "typ": "wpt+jwt",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IndwdCtqd3QiLCJraWQiOiJUb29sSktULTBaY09DT1JaTll5OVpoSGkifQ.eyJqdGkiOiJ3cHQtN2YzOWZkMDQtMmNlMC00ZjI4LWE5Y2QtMDBhZjU4ZmM5MTQ0IiwiaXNzIjoiaHR0cHM6Ly90b29scy50cmF2ZWwtcHJvdmlkZXIuZXhhbXBsZS9ib29raW5nLXRvb2wiLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL2ludGVybmFsLnRyYXZlbC1wcm92aWRlci5leGFtcGxlL2ludmVudG9yeSIsImlhdCI6MTc0MzM3NTcwMCwid2giOiJ2RUxIM2JzMXpxZDhCQTRZNHI3VkZXVk42UXpzVTZVaWdjNVFlYUN2R0s4IiwidHRoIjoiQUNVOG1adTNoR2hKR2gtbnNVMG9DZmh1OFBfMGowZkRyMUljMUw2X3lqYyJ9.SIGNATURE_BOOKING_WPT_STEP6",
+          "header": {
+            "alg": "ES256",
+            "typ": "wpt+jwt",
+            "kid": "ToolJKT-0ZcOCORZNYy9ZhHi"
+          },
+          "payload": {
+            "jti": "wpt-7f39fd04-2ce0-4f28-a9cd-00af58fc9144",
+            "iss": "https://tools.travel-provider.example/booking-tool",
+            "htm": "GET",
+            "htu": "https://internal.travel-provider.example/inventory",
+            "iat": 1743375700,
+            "wth": "vELH3bs1zqd8BA4Y4r7VFWVN6QzsU6Uigc5QeaCvGK8",
+            "tth": "ACU8mZu3hGhJGh-nsU0oCfhu8P_0j0fDr1Ic1L6_yjc"
+          },
+          "signature_b64": "SIGNATURE_BOOKING_WPT_STEP6"
+        }
+      ],
+      "explanation": "The Booking Tool calls the Inventory Service with the TxToken, its WIT, and a WPT bound to both the WIT (wth) and the TxToken (tth). The Inventory Service validates the WIMSE proofs for workload authentication, then authorizes based on the (`sub`, outermost `act.sub`) pair per Section 8: Alice governs data-access policy (e.g., her travel tier), and the Booking Tool is the authorized internal workload for this request. The nested `act.act.sub` (Travel Assistant) is carried for forensic provenance but is NOT evaluated for access control at this internal tier.",
+      "annotations": [
+        "Authorization at this RS uses ONLY (sub, outermost act.sub) = (Alice, Booking Tool). The inner Travel Assistant is informational.",
+        "Section 8.1 (Actor Authorization) — 'inner actors are carried as prior delegation context and SHOULD NOT be evaluated for access control at an internal tier'.",
+        "The full chain still reaches this point: every audit log entry on the Inventory Service can record subject=Alice, immediate_actor=Booking Tool, agent_actor=Travel Assistant. Provenance is preserved end-to-end.",
+        "`req_wl` (Booking Tool) provides consistent TTS workload context that survives even if act objects are rebuilt across hops.",
+        "Compare to the service-to-service scenario: same pattern, just with three hops in the chain instead of two and crossing a trust-domain boundary at Step 3."
+      ],
+      "is_response": false
+    }
+  ]
+}

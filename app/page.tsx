@@ -1,7 +1,41 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowRight, Key, Shield } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Bot, Key, Shield } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const GITHUB_URL = "https://github.com/christian-posta/token-protocol-explorer";
+
+const AGENT_FLOWS = [
+  {
+    id: "klrc-aiagent-auth",
+    name: "AI Agent Authorization",
+    draft: "draft-klrc-aiagent-auth-00",
+    draftUrl: "https://datatracker.ietf.org/doc/html/draft-klrc-aiagent-auth-00",
+    accent: "border-emerald-500/35 hover:border-emerald-500/55",
+    iconWrap: "bg-emerald-500/15 text-emerald-400",
+    description:
+      "IETF draft defining authorization flows for AI agents acting on behalf of users across trust boundaries. Covers agent delegation chains, capability negotiation, and token propagation patterns for multi-agent systems.",
+    scenarios: [
+      { label: "End-to-End Delegation Chain", href: "/agent-flows/klrc-aiagent-auth", comingSoon: false },
+    ],
+  },
+  {
+    id: "actor-profile",
+    name: "Actor Profile Delegation",
+    draft: "draft-mcguinness-oauth-actor-profile-00",
+    draftUrl: "https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-00.html",
+    accent: "border-lime-500/35 hover:border-lime-500/55",
+    iconWrap: "bg-lime-500/15 text-lime-400",
+    description:
+      "IETF draft standardizing the `act` claim across JWT assertion grants, access tokens, and Transaction Tokens — making the acting party (service or AI agent) explicit at every hop. Start with a clean service-to-service baseline that shows single-hop → nested multi-hop transformation, then graduate to the full cross-domain AI agent flow (ID Token → ID-JAG → Access Token → TxToken) where the chain grows whenever the presenter rotates.",
+    scenarios: [
+      { label: "Service-to-Service (baseline)", href: "/agent-flows/actor-profile/service-to-service", comingSoon: false },
+      { label: "Cross-Domain AI Agent", href: "/agent-flows/actor-profile/cross-domain-ai-agent", comingSoon: false },
+    ],
+  },
+];
 
 const PROTOCOLS = [
   {
@@ -108,7 +142,7 @@ const PROTOCOLS = [
     id: "client-instance-assertion",
     name: "Client Instance Assertion",
     rfc: "IETF Draft",
-    rfcUrl: "https://mcguinness.github.io/draft-mcguinness-oauth-client-instance-actor-assertion/draft-mcguinness-oauth-client-instance-actor-assertion.html",
+    rfcUrl: "https://datatracker.ietf.org/doc/draft-mcguinness-oauth-client-instance-assertion/",
     accent: "border-green-500/35 hover:border-green-500/55",
     iconWrap: "bg-green-500/15 text-green-400",
     description:
@@ -163,9 +197,13 @@ const PROTOCOLS = [
   },
 ];
 
+type Tab = "protocols" | "agent-flows";
+
 export default function HomePage() {
+  const [tab, setTab] = useState<Tab>("protocols");
+
   return (
-    <div className="mx-auto max-w-5xl px-6 py-12 space-y-14">
+    <div className="mx-auto max-w-5xl px-6 py-12 space-y-10">
       {/* Hero */}
       <div className="space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
@@ -192,85 +230,177 @@ export default function HomePage() {
         </p>
       </div>
 
-      {/* Protocol list */}
-      <section className="space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">Protocols</h2>
+      {/* Tabs */}
+      <div className="flex items-center gap-1 border-b border-border">
+        <button
+          onClick={() => setTab("protocols")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+            tab === "protocols"
+              ? "border-foreground text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <Key className="h-3.5 w-3.5" />
+          Protocols
+          <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+            {PROTOCOLS.length}
+          </span>
+        </button>
+        <button
+          onClick={() => setTab("agent-flows")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+            tab === "agent-flows"
+              ? "border-foreground text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <Bot className="h-3.5 w-3.5" />
+          Agent Flows
+          <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+            {AGENT_FLOWS.length}
+          </span>
+        </button>
+      </div>
+
+      {/* Protocols tab */}
+      {tab === "protocols" && (
+        <section className="space-y-4">
           <p className="text-sm text-muted-foreground max-w-2xl">
             Each protocol is a self-contained explorer with annotated sequence diagrams and
             a step-by-step breakdown of the cryptographic signatures.
           </p>
-        </div>
-        <div className="grid grid-cols-1 gap-4">
-          {PROTOCOLS.map((proto) => (
-            <div
-              key={proto.id}
-              className={`rounded-xl border bg-card p-6 flex flex-col gap-4 transition-colors ${proto.accent}`}
-            >
-              <div className="flex items-start gap-3">
-                <div
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${proto.iconWrap}`}
-                >
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div className="space-y-2 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-lg font-semibold tracking-tight">{proto.name}</h2>
-                    <a
-                      href={proto.rfcUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10px] font-mono text-muted-foreground bg-muted rounded px-1.5 py-0.5 hover:text-foreground transition-colors"
-                    >
-                      {proto.rfc} ↗
-                    </a>
+          <div className="grid grid-cols-1 gap-4">
+            {PROTOCOLS.map((proto) => (
+              <div
+                key={proto.id}
+                className={`rounded-xl border bg-card p-6 flex flex-col gap-4 transition-colors ${proto.accent}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${proto.iconWrap}`}>
+                    <Shield className="h-5 w-5" />
                   </div>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    {proto.description}
-                  </p>
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-semibold tracking-tight">{proto.name}</h2>
+                      <a
+                        href={proto.rfcUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-mono text-muted-foreground bg-muted rounded px-1.5 py-0.5 hover:text-foreground transition-colors"
+                      >
+                        {proto.rfc} ↗
+                      </a>
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      {proto.description}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {proto.scenarios.map((s) =>
+                    "external" in s && s.external ? (
+                      <a
+                        key={s.href}
+                        href={s.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+                      >
+                        {s.label} ↗
+                      </a>
+                    ) : (
+                      <Link
+                        key={s.href}
+                        href={s.href}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+                      >
+                        {s.label}
+                        <ArrowRight className="h-3 w-3 opacity-70" />
+                      </Link>
+                    )
+                  )}
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {proto.scenarios.map((s) => 
-                  "external" in s && s.external ? (
-                    <a
-                      key={s.href}
-                      href={s.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
-                    >
-                      {s.label} ↗
-                    </a>
-                  ) : (
-                    <Link
-                      key={s.href}
-                      href={s.href}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
-                    >
-                      {s.label}
-                      <ArrowRight className="h-3 w-3 opacity-70" />
-                    </Link>
-                  )
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
 
-      {/* How it works */}
-      <section className="rounded-xl border border-dashed border-border/70 bg-muted/10 p-5 space-y-3">
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          How it works
-        </p>
-        <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">
-          Each scenario is a JSON file defining participants, HTTP requests, responses, and
-          cryptographic artifacts. The UI is a media player — use Play/Pause or arrow keys
-          to step through. Click any arrow in the sequence diagram to jump to that step.
-          The right panel shows headers, bodies, and the full HMAC signature breakdown.
-        </p>
-      </section>
+          <section className="rounded-xl border border-dashed border-border/70 bg-muted/10 p-5 space-y-3">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              How it works
+            </p>
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">
+              Each scenario is a JSON file defining participants, HTTP requests, responses, and
+              cryptographic artifacts. The UI is a media player — use Play/Pause or arrow keys
+              to step through. Click any arrow in the sequence diagram to jump to that step.
+              The right panel shows headers, bodies, and the full HMAC signature breakdown.
+            </p>
+          </section>
+        </section>
+      )}
+
+      {/* Agent Flows tab */}
+      {tab === "agent-flows" && (
+        <section className="space-y-4">
+          <p className="text-sm text-muted-foreground max-w-2xl">
+            End-to-end scenarios showing how multiple protocols compose in real AI agent
+            architectures — delegation chains, multi-hop trust, and cross-domain authorization.
+          </p>
+          <div className="grid grid-cols-1 gap-4">
+            {AGENT_FLOWS.map((flow) => (
+              <div
+                key={flow.id}
+                className={`rounded-xl border bg-card p-6 flex flex-col gap-4 transition-colors ${flow.accent}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${flow.iconWrap}`}>
+                    <Bot className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-semibold tracking-tight">{flow.name}</h2>
+                      <a
+                        href={flow.draftUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-mono text-muted-foreground bg-muted rounded px-1.5 py-0.5 hover:text-foreground transition-colors"
+                      >
+                        {flow.draft} ↗
+                      </a>
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      {flow.description}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {flow.scenarios.map((s) =>
+                    s.comingSoon ? (
+                      <span
+                        key={s.href}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground/50 cursor-not-allowed"
+                      >
+                        {s.label}
+                        <span className="text-[10px] font-mono bg-muted rounded px-1 py-0.5 text-muted-foreground/50">soon</span>
+                      </span>
+                    ) : (
+                      <Link
+                        key={s.href}
+                        href={s.href}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+                      >
+                        {s.label}
+                        <ArrowRight className="h-3 w-3 opacity-70" />
+                      </Link>
+                    )
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

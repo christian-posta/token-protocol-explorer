@@ -1,0 +1,225 @@
+{
+  "id": "actor-profile-service-to-service",
+  "title": "OAuth Actor Profile — Service-to-Service Delegation",
+  "description": "Same-domain service-to-service delegation (Appendix A of draft-mcguinness-oauth-actor-profile-00). A payroll batch processor acts on behalf of payroll administrator 'Pat' to call the Payroll API. The Payroll API then exchanges its inbound access token for a Transaction Token at the Audit TTS to write an audit record — preserving the inbound delegation chain by nesting the prior actor beneath a new outermost `act` claim. This is the cleanest demonstration of how the actor profile transforms a single-hop `act` object into a multi-hop nested delegation chain across one Token Exchange hop.",
+  "rfc": "draft-mcguinness-oauth-actor-profile-00",
+  "specUrl": "https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-00.html#name-service-to-service-delegati",
+  "relatedSpecs": [
+    { "label": "RFC 8693 Token Exchange", "url": "https://www.rfc-editor.org/rfc/rfc8693" },
+    { "label": "RFC 9068 JWT Access Tokens", "url": "https://www.rfc-editor.org/rfc/rfc9068" },
+    { "label": "Transaction Tokens (draft)", "url": "https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/" },
+    { "label": "RFC 9449 DPoP", "url": "https://www.rfc-editor.org/rfc/rfc9449" }
+  ],
+  "category": "Actor Profile",
+  "participants": [
+    { "id": "batch", "label": "Payroll Batch Processor", "type": "client" },
+    { "id": "api",   "label": "Payroll API",             "type": "server" },
+    { "id": "tts",   "label": "Audit TTS",               "type": "idp"    },
+    { "id": "audit", "label": "Audit Service",           "type": "server" }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "batch",
+      "to": "api",
+      "label": "POST /payroll/run + AT",
+      "method": "POST",
+      "url": "https://services.example.com/payroll-api/runs",
+      "request_headers": {
+        "Authorization": "Bearer <payroll-access-token>",
+        "DPoP": "<SvcJKT-proof>",
+        "Content-Type": "application/json",
+        "Host": "services.example.com"
+      },
+      "request_body": {
+        "period": "2026-03",
+        "employees": "all-active"
+      },
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": {
+        "run_id": "run-2026-03-001",
+        "status": "accepted"
+      },
+      "artifacts": [],
+      "tokens": [
+        {
+          "name": "Access Token (single-hop actor)",
+          "typ": "at+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCIsImtpZCI6ImFzLWVudC0yMDI2In0.eyJpc3MiOiJodHRwczovL2FzLmV4YW1wbGUuY29tIiwic3ViIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20vdXNlcnMvcGF0IiwiYWN0Ijp7InN1YiI6Imh0dHBzOi8vc2VydmljZXMuZXhhbXBsZS5jb20vcGF5cm9sbC1iYXRjaCJ9fQ.SIGNATURE_PAYROLL_AT",
+          "header": {
+            "alg": "RS256",
+            "typ": "at+jwt",
+            "kid": "as-ent-2026"
+          },
+          "payload": {
+            "iss": "https://as.example.com",
+            "sub": "https://idp.example.com/users/pat",
+            "sub_profile": "user",
+            "client_id": "payroll-batch-client",
+            "aud": "https://services.example.com/payroll-api",
+            "scope": "payroll:run",
+            "cnf": { "jkt": "SvcJKT-123" },
+            "act": {
+              "sub": "https://services.example.com/payroll-batch",
+              "iss": "https://as.example.com",
+              "sub_profile": "service"
+            }
+          },
+          "signature_b64": "SIGNATURE_PAYROLL_AT"
+        }
+      ],
+      "explanation": "The Payroll Batch Processor presents an access token issued earlier by the Enterprise AS. The token's `sub` identifies the payroll administrator (Pat) — the human whose authorization is being exercised — while the single-hop `act` object identifies the batch processor as the service exercising that authorization. The top-level `cnf.jkt` binds the token to the batch processor's key (SvcJKT), demonstrated via the DPoP proof on this request.",
+      "annotations": [
+        "This is a single-hop actor object: `act` is present but contains no nested `act`. There has been exactly one delegation hop so far.",
+        "`client_id` (`payroll-batch-client`) identifies the OAuth client registration. `act.sub` identifies the acting service via its workload URI. These can be different and serve different purposes — the spec says `act.sub` is the authoritative delegated-actor identifier.",
+        "`sub_profile: \"user\"` and `act.sub_profile: \"service\"` tell the resource server what kind of entity each principal is. The Payroll API must check both the (sub, act.sub) pair to authorize the operation.",
+        "Appendix A §A.2 — `sub` identifies the payroll administrator while `act.sub` identifies the service exercising that administrator's authorization.",
+        "The token is sender-constrained via `cnf.jkt` (RFC 9449 DPoP). The Payroll API verifies the DPoP proof presented on this request matches `SvcJKT-123`."
+      ],
+      "is_response": false
+    },
+    {
+      "step": 2,
+      "from": "api",
+      "to": "tts",
+      "label": "Token Exchange → TxToken",
+      "method": "POST",
+      "url": "https://tts.example.com/token",
+      "request_headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Workload-Proof-Token": "<payroll-api-wpt>",
+        "Host": "tts.example.com"
+      },
+      "request_body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange\n&subject_token=<payroll-access-token>\n&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token\n&actor_token=<payroll-api-wit>\n&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt\n&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Atxn_token\n&audience=https%3A%2F%2Finternal.example.com%2Faudit\n&scope=audit%3Acreate",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store"
+      },
+      "response_body": {
+        "issued_token_type": "urn:ietf:params:oauth:token-type:txn_token",
+        "token_type": "N_A",
+        "access_token": "<txn-token>",
+        "expires_in": 100
+      },
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "Inbound access token (sub=pat, act.sub=payroll-batch) + Payroll API WIT (actor_token, cnf.jkt=ApiJKT-456) + WPT proof of possession",
+          "signing_key_hint": "Audit TTS signing key (kid=tts-2026)",
+          "final_output": "Signed Transaction Token JWT",
+          "steps": [
+            {
+              "label": "1. Validate inbound delegation chain",
+              "value": "TTS validates the subject_token signature, audience, and DPoP-bound cnf claim, then reads its existing `act` chain. The chain so far: sub=pat (user) ← act.sub=payroll-batch (service)."
+            },
+            {
+              "label": "2. Authenticate the requesting workload",
+              "value": "The actor_token is the Payroll API's WIMSE Workload Identity Token (WIT). The accompanying Workload-Proof-Token (WPT) proves the API possesses the WIT's confirmation key. The TTS sets req_wl to the authenticated Payroll API workload URI."
+            },
+            {
+              "label": "3. Construct new outermost actor",
+              "value": "TTS creates a new outermost act object for the Payroll API (the workload presenting this exchange) and nests the prior act chain beneath it. The subject (sub=pat) is preserved verbatim."
+            },
+            {
+              "label": "4. Rebind presenter key",
+              "value": "Top-level cnf.jkt rotates from SvcJKT-123 (batch processor) to ApiJKT-456 (Payroll API). The TxToken can now only be presented by whoever holds the Payroll API's key."
+            },
+            {
+              "label": "5. Sign Transaction Token",
+              "value": "Final JWT signed by TTS, including txn (transaction id), short expiry (100s), and the nested delegation chain."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Transaction Token (nested actor chain)",
+          "typ": "txn-token+jwt",
+          "raw": "eyJhbGciOiJSUzI1NiIsInR5cCI6InR4bi10b2tlbitqd3QiLCJraWQiOiJ0dHMtMjAyNiJ9.eyJpc3MiOiJodHRwczovL3R0cy5leGFtcGxlLmNvbSIsInN1YiI6Imh0dHBzOi8vaWRwLmV4YW1wbGUuY29tL3VzZXJzL3BhdCIsImFjdCI6eyJzdWIiOiJodHRwczovL3NlcnZpY2VzLmV4YW1wbGUuY29tL3BheXJvbGwtYXBpIiwiYWN0Ijp7InN1YiI6Imh0dHBzOi8vc2VydmljZXMuZXhhbXBsZS5jb20vcGF5cm9sbC1iYXRjaCJ9fX0.SIGNATURE_TXN",
+          "header": {
+            "alg": "RS256",
+            "typ": "txn-token+jwt",
+            "kid": "tts-2026"
+          },
+          "payload": {
+            "iss": "https://tts.example.com",
+            "sub": "https://idp.example.com/users/pat",
+            "sub_profile": "user",
+            "req_wl": "https://services.example.com/payroll-api",
+            "aud": "https://internal.example.com/audit",
+            "scope": "audit:create",
+            "txn": "550e8400-e29b-41d4-a716-446655440099",
+            "cnf": { "jkt": "ApiJKT-456" },
+            "act": {
+              "sub": "https://services.example.com/payroll-api",
+              "iss": "https://as.example.com",
+              "sub_profile": "service",
+              "act": {
+                "sub": "https://services.example.com/payroll-batch",
+                "iss": "https://as.example.com",
+                "sub_profile": "service"
+              }
+            }
+          },
+          "signature_b64": "SIGNATURE_TXN"
+        }
+      ],
+      "explanation": "After processing the payroll request, the Payroll API needs to write an audit record by calling the internal Audit Service. It cannot reuse the inbound access token — that token is DPoP-bound to the batch processor's key (SvcJKT), which the Payroll API does not hold. Instead it exchanges the inbound AT at the Audit TTS for a Transaction Token. The TTS validates the inbound delegation chain, preserves it as an *inner* `act` object, and adds a *new outermost* `act` for the Payroll API. The result is a multi-hop nested chain that records exactly who delegated to whom across the path.",
+      "annotations": [
+        "The whole point of this step: a single-hop `act` becomes a nested two-hop chain. `sub` is unchanged (still Pat). The new outermost `act.sub` is the Payroll API. The previous `act` object is now `act.act` — the inner actor.",
+        "Appendix A §A.3 — 'The TTS validates the inbound delegation chain, preserves it as an inner `act`, and adds a new outermost actor for the Payroll API.'",
+        "`req_wl` (requesting workload) is added by the TTS and identifies the authenticated workload that requested the exchange. It is consistent with `act.sub` here because the requester is also the new outermost actor.",
+        "Presenter key rotates: `cnf.jkt` changes from `SvcJKT-123` to `ApiJKT-456`. From this hop onward, only the Payroll API can present this token.",
+        "The Transaction Token has a very short expiry (`expires_in: 100` seconds) — TxTokens are intended for single-transaction use only.",
+        "The `actor_token` carries the requesting workload's identity (here, a WIMSE WIT). The companion WPT (Workload-Proof-Token) proves possession of the WIT's confirmation key — analogous to DPoP but for workload-to-workload calls.",
+        "Section 7.4 (Transaction Token Output Rules) — TTS preserves `sub` and `sub_profile` from the subject_token verbatim and only mutates the outermost `act`."
+      ],
+      "is_response": false
+    },
+    {
+      "step": 3,
+      "from": "api",
+      "to": "audit",
+      "label": "POST /audit + TxToken",
+      "method": "POST",
+      "url": "https://internal.example.com/audit/records",
+      "request_headers": {
+        "Txn-Token": "<txn-token>",
+        "Workload-Identity-Token": "<payroll-api-wit>",
+        "Workload-Proof-Token": "<payroll-api-wpt-with-tth>",
+        "Content-Type": "application/json",
+        "Host": "internal.example.com"
+      },
+      "request_body": {
+        "event": "payroll.run.completed",
+        "run_id": "run-2026-03-001",
+        "actor": "payroll-batch",
+        "subject": "pat"
+      },
+      "response_status": 201,
+      "response_headers": {
+        "Content-Type": "application/json",
+        "Location": "/audit/records/r-9881"
+      },
+      "response_body": {
+        "id": "r-9881",
+        "recorded_at": "2026-03-15T09:14:22Z"
+      },
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The Payroll API calls the internal Audit Service, presenting the Transaction Token plus its WIT and a WPT bound to the TxToken's hash (tth claim). The Audit Service validates the WIT/WPT for workload authentication, then authorizes based on the (`sub`, outermost `act.sub`) pair: Pat (the user whose data is being audited) and Payroll API (the immediate workload making the call). The nested `act.act.sub` (the batch processor) is carried as prior delegation context but is NOT evaluated for access control at this internal tier — it is forensic provenance.",
+      "annotations": [
+        "Section 8 (Resource Server Processing) — internal RS authorizes based on (sub, outermost act.sub). The deeper chain is informational and used for audit/forensics, not authorization.",
+        "Section 8.1 (Actor Authorization) — inner actors represent prior hops and SHOULD NOT be evaluated for access control at an internal tier; the deployment may use them for logging.",
+        "The TxToken is single-use. The Audit Service should reject replays by checking the `txn` claim against a short-lived nonce store.",
+        "Notice the full chain is now in the audit record: subject=Pat, outermost actor=Payroll API, inner actor=Payroll Batch Processor. This is the forensic value of the actor profile — every delegation hop is preserved.",
+        "Compare to the cross-domain AI agent scenario — that one extends this same pattern across two trust domains and adds an AI agent to the chain."
+      ],
+      "is_response": false
+    }
+  ]
+}
