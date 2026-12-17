@@ -1,0 +1,320 @@
+{
+  "id": "poppy-mcp-token",
+  "title": "Poppy — Token for an MCP Server",
+  "description": "The agent signed in during the core flow. Now it wants Shop's MCP server, which is a separate protected resource, so it needs a token scoped to that server alone. Example hosts, IDs and signature values are illustrative; field names, claims and checks follow the Poppy 1.0 spec.",
+  "rfc": "Poppy 1.0",
+  "specUrl": "https://personalagentprotocol.org/docs/1.0/spec",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9449 (DPoP)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9449"
+    },
+    {
+      "label": "RFC 9126 (PAR)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9126"
+    },
+    {
+      "label": "RFC 9728 (Resource Metadata)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9728"
+    }
+  ],
+  "category": "Poppy",
+  "participants": [
+    {
+      "id": "agent",
+      "label": "Agent runtime",
+      "type": "client"
+    },
+    {
+      "id": "operator",
+      "label": "Agent operator",
+      "type": "kms"
+    },
+    {
+      "id": "shop-as",
+      "label": "Shop auth server",
+      "type": "idp"
+    },
+    {
+      "id": "shop-mcp",
+      "label": "Shop MCP server",
+      "type": "server"
+    },
+    {
+      "id": "shop-api",
+      "label": "Shop API + agent",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "agent",
+      "to": "shop-mcp",
+      "label": "GET MCP resource metadata",
+      "method": "GET",
+      "url": "https://mcp.shop.example/.well-known/oauth-protected-resource/mcp",
+      "request_headers": {
+        "Host": "mcp.shop.example"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"resource\": \"https://mcp.shop.example/mcp\",\n  \"authorization_servers\": [ \"https://auth.shop.example\" ] }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Check what the MCP server is, as a resource. Before the first signed-in call to any service, the agent fetches that service's RFC 9728 metadata. Here the resource isn't https://shop.example, so the broad token from sign-in won't be accepted.",
+      "annotations": [
+        "The `resource` must equal the MCP server's `url` from poppy.json, and `authorization_servers` must include Shop's issuer.",
+        "No `dpop_signing_alg_values_supported` here, so this server takes Bearer tokens."
+      ]
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "operator",
+      "label": "Sign client assertion",
+      "method": "POST",
+      "url": "https://signer.agent.example/assertions",
+      "request_headers": {
+        "Host": "signer.agent.example",
+        "Authorization": "Bearer <operator-internal credential>"
+      },
+      "request_body": "{ \"aud\": \"https://auth.shop.example\" }",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"client_assertion\": \"eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.MEQC…\" }",
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ",
+          "signing_key_hint": "Operator signing key — ES256 (EC P-256) — kid op-es-1",
+          "final_output": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "steps": [
+            {
+              "label": "Header",
+              "value": "{ \"alg\": \"ES256\", \"typ\": \"JWT\", \"kid\": \"op-es-1\" }"
+            },
+            {
+              "label": "Payload: this client, for this issuer, for five minutes at most",
+              "value": "{ \"iss\": \"https://agent.example/client.json\",\n  \"sub\": \"https://agent.example/client.json\",\n  \"aud\": \"https://auth.shop.example\",     // the issuer, exactly. Not the token URL.\n  \"iat\": 1797465700,\n  \"exp\": 1797465760,                  // ≤ iat + 5 minutes\n  \"jti\": \"7c2d-a1\" }                  // unique, unguessable"
+            },
+            {
+              "label": "Operator signs with its private key",
+              "value": "ES256( base64url(header) + \".\" + base64url(payload),\n        operator private key  (kid op-es-1) )  →  signature\nJWT = base64url(header) . base64url(payload) . base64url(signature)"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent operator. Private half stays in the operator's signing service."
+            },
+            {
+              "label": "Public half published at",
+              "value": "jwks.json on the operator's domain (https://agent.example/jwks.json)"
+            },
+            {
+              "label": "Verified by",
+              "value": "Shop's auth server looks up kid op-es-1 in the agent's jwks.json (fetched through client_id) and checks iss = sub = client_id, aud = its issuer, exp, and that the jti hasn't been seen."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Client assertion — RFC 7523, private_key_jwt",
+          "typ": "JWT",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "header": {
+            "alg": "ES256",
+            "typ": "JWT",
+            "kid": "op-es-1"
+          },
+          "payload": {
+            "iss": "https://agent.example/client.json",
+            "sub": "https://agent.example/client.json",
+            "aud": "https://auth.shop.example",
+            "iat": 1797465700,
+            "exp": 1797465760,
+            "jti": "7c2d-a1"
+          },
+          "signature_b64": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y"
+        }
+      ],
+      "explanation": "Get a client assertion signed for the resource-specific refresh. Every call to the token endpoint, PAR endpoint or revocation endpoint authenticates the agent with a client assertion. Only a key at jwks_uri may sign it, so the runtime asks the operator's signing service for a fresh one. Each assertion is single-use and expires within five minutes.",
+      "annotations": [
+        "Poppy doesn't define this internal call. The request shape here is illustrative.",
+        "With blind signing (see the last scenario), the operator wouldn't see `aud`, so it couldn't tell which company the assertion is for."
+      ],
+      "header_notes": {
+        "Authorization": "The runtime authenticates to its own operator. This is internal to the operator."
+      }
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "shop-as",
+      "label": "POST /token (resource=…)",
+      "method": "POST",
+      "url": "https://auth.shop.example/token",
+      "request_headers": {
+        "Host": "auth.shop.example",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": "grant_type=refresh_token\n&refresh_token=8xLOxBtZp8Qv3Yw\n&resource=https://mcp.shop.example/mcp\n&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer\n&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtp…",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"access_token\": \"mcp_at_Hx81kQ…\",\n  \"token_type\": \"Bearer\",\n  \"expires_in\": 900,\n  \"refresh_token\": \"8xLOxBtZp8Qv3Yw-r2\" }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Refresh with a resource indicator. The agent uses its refresh token with resource set to the MCP server's URL (RFC 8707). It doesn't need to ask the user again.",
+      "annotations": [
+        "The token works only at the MCP server. A wrong resource here returns `invalid_target`.",
+        "The DPoP proof still uses the same DPoP key, because the refresh token is bound to it.",
+        "If a new refresh token comes back, the agent replaces the old one."
+      ],
+      "header_notes": {
+        "DPoP": "Same DPoP key as at sign-in."
+      }
+    },
+    {
+      "step": 4,
+      "from": "agent",
+      "to": "agent",
+      "label": "Sign Session JWT (ath)",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Signing\nath = base64url(SHA-256(\"mcp_at_Hx81kQ…\"))\nsession_jwt = sign(delegated_priv, htm \"POST\", htu \"https://mcp.shop.example/mcp\", ath)",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3hac1JHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNeKApiJ9.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInNpZCI6InE5WGsyTHIwIiwic3ViIjoidV83ZjNhOWMiLCJhZ2VudF9pZCI6ImFfc2hvcF8yZCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL21jcC5zaG9wLmV4YW1wbGUvbWNwIiwiaWF0IjoxNzk3NDY1NjAwLCJqdGkiOiJzLTEwNDBmMSIsImF0aCI6IjNtMHJUMXHigKYifQ",
+          "signing_key_hint": "Delegated key — ES256 (EC P-256) — kid RFC 7638 thumbprint of its public JWK",
+          "final_output": "grZkg2Sb2KsQuAlR1BWk4jTYGL6-9-6YoHZNKIQMaJ0ZUDVNEQxon2xHVsRmKMmZMPNCSNHrrv6ZR1a5WPJiAM",
+          "steps": [
+            {
+              "label": "Header: names the signing key and carries the delegation that vouches for it",
+              "value": "{ \"typ\": \"poppy-session+jwt\",\n  \"alg\": \"ES256\",\n  \"kid\": \"NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs\",  // thumbprint of the delegated public key\n  \"poppy_dlg\": \"eyJhbGciOiJFUzI1NiIsInR5cCI6InBvcHB5…\" }               // the delegation from step 8"
+            },
+            {
+              "label": "Payload: who, which session, and exactly which request",
+              "value": "{ \"iss\": \"https://agent.example/client.json\",   // the agent (client_id)\n  \"aud\": \"https://shop.example\",                 // the company this is for\n  \"sid\": \"q9Xk2Lr0\",                             // the session\n  \"sub\": \"u_7f3a9c\",                             // pseudonymous User ID\n  \"agent_id\": \"a_shop_2d\",                       // optional\n  \"htm\": \"POST\",\n  \"htu\": \"https://mcp.shop.example/mcp\",\n  \"iat\": 1797465600,\n  \"jti\": \"s-1040f1\",\n  \"ath\": \"3m0rT1q…\"   // SHA-256 of the MCP token }"
+            },
+            {
+              "label": "Sign with the delegated private key",
+              "value": "ES256( base64url(header) + \".\" + base64url(payload),\n        delegated private key )  →  signature\nJWT = base64url(header) . base64url(payload) . base64url(signature)"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent runtime, in signing code the model can't read (spec §10.2)."
+            },
+            {
+              "label": "Public half published at",
+              "value": "Inside the delegation as cnf.jwk. The delegation rides in every Session JWT's poppy_dlg header."
+            },
+            {
+              "label": "Verified by",
+              "value": "Shop takes the delegation out of poppy_dlg and verifies it with the operator's public key (kid op-es-1 from jwks.json). Then it verifies this JWT with the public key inside the delegation (cnf.jwk)."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Session JWT — Poppy-Session header",
+          "typ": "poppy-session+jwt",
+          "raw": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3hac1JHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNeKApiJ9.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInNpZCI6InE5WGsyTHIwIiwic3ViIjoidV83ZjNhOWMiLCJhZ2VudF9pZCI6ImFfc2hvcF8yZCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL21jcC5zaG9wLmV4YW1wbGUvbWNwIiwiaWF0IjoxNzk3NDY1NjAwLCJqdGkiOiJzLTEwNDBmMSIsImF0aCI6IjNtMHJUMXHigKYifQ.grZkg2Sb2KsQuAlR1BWk4jTYGL6-9-6YoHZNKIQMaJ0ZUDVNEQxon2xHVsRmKMmZMPNCSNHrrv6ZR1a5WPJiAM",
+          "header": {
+            "typ": "poppy-session+jwt",
+            "alg": "ES256",
+            "kid": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+            "poppy_dlg": "eyJhbGciOiJFUzI1NiIsInR5cCI6InBvcHB5…"
+          },
+          "payload": {
+            "iss": "https://agent.example/client.json",
+            "aud": "https://shop.example",
+            "sid": "q9Xk2Lr0",
+            "sub": "u_7f3a9c",
+            "agent_id": "a_shop_2d",
+            "htm": "POST",
+            "htu": "https://mcp.shop.example/mcp",
+            "iat": 1797465600,
+            "jti": "s-1040f1",
+            "ath": "3m0rT1q…"
+          },
+          "signature_b64": "grZkg2Sb2KsQuAlR1BWk4jTYGL6-9-6YoHZNKIQMaJ0ZUDVNEQxon2xHVsRmKMmZMPNCSNHrrv6ZR1a5WPJiAM"
+        }
+      ],
+      "explanation": "Sign the Session JWT for the MCP call. Bearer tokens have no proof of possession of their own. The Session JWT's ath still binds this token to the agent's signature on every call.",
+      "annotations": [],
+      "kind": "local"
+    },
+    {
+      "step": 5,
+      "from": "agent",
+      "to": "shop-mcp",
+      "label": "POST /mcp tools/call",
+      "method": "POST",
+      "url": "https://mcp.shop.example/mcp",
+      "request_headers": {
+        "Host": "mcp.shop.example",
+        "Poppy-Version": "1.0",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "Bearer mcp_at_Hx81kQ…",
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"
+      },
+      "request_body": "{ \"jsonrpc\": \"2.0\", \"id\": 7, \"method\": \"tools/call\",\n  \"params\": { \"name\": \"track_exchange\",\n              \"arguments\": { \"exchange_id\": \"ex_5521\" } } }",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"jsonrpc\": \"2.0\", \"id\": 7,\n  \"result\": { \"content\": [ { \"type\": \"text\",\n      \"text\": \"Return label created. Drop off by Jan 15.\" } ] } }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Call an MCP tool. A normal MCP Streamable HTTP request, plus the Poppy-Session header.",
+      "annotations": [
+        "Every listed API must accept Poppy-Session and enforce scopes."
+      ],
+      "header_notes": {
+        "Poppy-Session": "Includes ath of the MCP token.",
+        "Authorization": "Valid only at https://mcp.shop.example/mcp."
+      }
+    },
+    {
+      "step": 6,
+      "from": "agent",
+      "to": "shop-api",
+      "label": "Same token at the API",
+      "method": "GET",
+      "url": "https://api.shop.example/orders",
+      "request_headers": {
+        "Host": "api.shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "Bearer mcp_at_Hx81kQ…"
+      },
+      "request_body": null,
+      "response_status": 401,
+      "response_headers": {
+        "WWW-Authenticate": "Bearer error=\"invalid_token\""
+      },
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Audience enforcement: the MCP token fails elsewhere. If the MCP token is presented anywhere else, even on the same host, Shop must reject it.",
+      "annotations": [],
+      "header_notes": {
+        "Authorization": "Wrong audience."
+      }
+    }
+  ]
+}

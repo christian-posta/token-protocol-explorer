@@ -1,0 +1,377 @@
+{
+  "id": "poppy-lifecycle",
+  "title": "Poppy — Refresh, Rotate, Sign Out",
+  "description": "Two clocks keep running: the access token's and the delegation's (at most 24 hours). This scenario renews both, recovers from an ended session, and signs out. Example hosts, IDs and signature values are illustrative; field names, claims and checks follow the Poppy 1.0 spec.",
+  "rfc": "Poppy 1.0",
+  "specUrl": "https://personalagentprotocol.org/docs/1.0/spec",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9449 (DPoP)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9449"
+    },
+    {
+      "label": "RFC 9126 (PAR)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9126"
+    },
+    {
+      "label": "RFC 9728 (Resource Metadata)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9728"
+    }
+  ],
+  "category": "Poppy",
+  "participants": [
+    {
+      "id": "agent",
+      "label": "Agent runtime",
+      "type": "client"
+    },
+    {
+      "id": "operator",
+      "label": "Agent operator",
+      "type": "kms"
+    },
+    {
+      "id": "shop-as",
+      "label": "Shop auth server",
+      "type": "idp"
+    },
+    {
+      "id": "shop-api",
+      "label": "Shop API + agent",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "agent",
+      "to": "operator",
+      "label": "Sign client assertion",
+      "method": "POST",
+      "url": "https://signer.agent.example/assertions",
+      "request_headers": {
+        "Host": "signer.agent.example",
+        "Authorization": "Bearer <operator-internal credential>"
+      },
+      "request_body": "{ \"aud\": \"https://auth.shop.example\" }",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"client_assertion\": \"eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.MEQC…\" }",
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ",
+          "signing_key_hint": "Operator signing key — ES256 (EC P-256) — kid op-es-1",
+          "final_output": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "steps": [
+            {
+              "label": "Header",
+              "value": "{ \"alg\": \"ES256\", \"typ\": \"JWT\", \"kid\": \"op-es-1\" }"
+            },
+            {
+              "label": "Payload: this client, for this issuer, for five minutes at most",
+              "value": "{ \"iss\": \"https://agent.example/client.json\",\n  \"sub\": \"https://agent.example/client.json\",\n  \"aud\": \"https://auth.shop.example\",     // the issuer, exactly. Not the token URL.\n  \"iat\": 1797465700,\n  \"exp\": 1797465760,                  // ≤ iat + 5 minutes\n  \"jti\": \"7c2d-a1\" }                  // unique, unguessable"
+            },
+            {
+              "label": "Operator signs with its private key",
+              "value": "ES256( base64url(header) + \".\" + base64url(payload),\n        operator private key  (kid op-es-1) )  →  signature\nJWT = base64url(header) . base64url(payload) . base64url(signature)"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent operator. Private half stays in the operator's signing service."
+            },
+            {
+              "label": "Public half published at",
+              "value": "jwks.json on the operator's domain (https://agent.example/jwks.json)"
+            },
+            {
+              "label": "Verified by",
+              "value": "Shop's auth server looks up kid op-es-1 in the agent's jwks.json (fetched through client_id) and checks iss = sub = client_id, aud = its issuer, exp, and that the jti hasn't been seen."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Client assertion — RFC 7523, private_key_jwt",
+          "typ": "JWT",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "header": {
+            "alg": "ES256",
+            "typ": "JWT",
+            "kid": "op-es-1"
+          },
+          "payload": {
+            "iss": "https://agent.example/client.json",
+            "sub": "https://agent.example/client.json",
+            "aud": "https://auth.shop.example",
+            "iat": 1797465700,
+            "exp": 1797465760,
+            "jti": "7c2d-a1"
+          },
+          "signature_b64": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y"
+        }
+      ],
+      "explanation": "Get a client assertion signed for the refresh. Every call to the token endpoint, PAR endpoint or revocation endpoint authenticates the agent with a client assertion. Only a key at jwks_uri may sign it, so the runtime asks the operator's signing service for a fresh one. Each assertion is single-use and expires within five minutes.",
+      "annotations": [
+        "Poppy doesn't define this internal call. The request shape here is illustrative.",
+        "With blind signing (see the last scenario), the operator wouldn't see `aud`, so it couldn't tell which company the assertion is for."
+      ],
+      "header_notes": {
+        "Authorization": "The runtime authenticates to its own operator. This is internal to the operator."
+      }
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "shop-as",
+      "label": "POST /token (refresh)",
+      "method": "POST",
+      "url": "https://auth.shop.example/token",
+      "request_headers": {
+        "Host": "auth.shop.example",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…"
+      },
+      "request_body": "grant_type=refresh_token\n&refresh_token=8xLOxBtZp8Qv3Yw\n&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer\n&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtp…",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"access_token\": \"eyJ…new\", \"token_type\": \"DPoP\",\n  \"expires_in\": 3600, \"refresh_token\": \"8xLOxBtZp8Qv3Yw-r3\" }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Refresh the access token. A refresh needs a fresh client assertion and a DPoP proof made with the same key used at sign-in.",
+      "annotations": [
+        "The agent may narrow `scope` or target one `resource`.",
+        "Rotation follows RFC 6749 §6: use the new refresh token if one comes back, otherwise keep the old one."
+      ],
+      "header_notes": {
+        "DPoP": "Same DPoP key as at sign-in. Poppy 1.0 requires that."
+      }
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "agent",
+      "label": "New delegated key",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Runtime\n(delegated_priv2, delegated_pub2) = generate_key(\"EC P-256\")",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The delegation is near expiry: rotate the delegated key. A delegation can't be extended. The runtime makes a new delegated key pair (core step 7) and gets a new delegation signed (core step 8). Companies must accept a new delegated key mid-session.",
+      "annotations": [],
+      "kind": "local"
+    },
+    {
+      "step": 4,
+      "from": "agent",
+      "to": "operator",
+      "label": "Get new delegation signed",
+      "method": "POST",
+      "url": "https://signer.agent.example/delegations",
+      "request_headers": {
+        "Host": "signer.agent.example",
+        "Authorization": "Bearer <operator-internal credential>"
+      },
+      "request_body": "{ \"cnf\": { \"jwk\": { …delegated_pub2… } } }",
+      "response_status": 200,
+      "response_headers": {},
+      "response_body": "{ \"delegation\": \"eyJ…new delegation, kid op-es-1…\" }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The operator signs the new delegation. This repeats core step 8 for the new public key.",
+      "annotations": []
+    },
+    {
+      "step": 5,
+      "from": "agent",
+      "to": "shop-api",
+      "label": "API call",
+      "method": "GET",
+      "url": "https://api.shop.example/orders",
+      "request_headers": {
+        "Host": "api.shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP …",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…"
+      },
+      "request_body": null,
+      "response_status": 400,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"error\": \"session_ended\" }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Shop has ended the session. Shop may remember ended sids and reply session_ended.",
+      "annotations": [
+        "`session_ended`: start a new `sid` and resend once.",
+        "`invalid_session` is different: the JWT itself failed, and a new session won't fix it."
+      ],
+      "header_notes": {
+        "Poppy-Session": "sid q9Xk2Lr0"
+      }
+    },
+    {
+      "step": 6,
+      "from": "agent",
+      "to": "shop-api",
+      "label": "Retry with new sid",
+      "method": "GET",
+      "url": "https://api.shop.example/orders",
+      "request_headers": {
+        "Host": "api.shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP …",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {},
+      "response_body": "{ \"orders\": [ … ] }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "New session, same User ID, retried once. The runtime picks a new random sid and re-signs. The User ID stays the same.",
+      "annotations": [],
+      "header_notes": {
+        "Poppy-Session": "sid Lm4Tz8Qa (new)"
+      }
+    },
+    {
+      "step": 7,
+      "from": "agent",
+      "to": "operator",
+      "label": "Sign client assertion",
+      "method": "POST",
+      "url": "https://signer.agent.example/assertions",
+      "request_headers": {
+        "Host": "signer.agent.example",
+        "Authorization": "Bearer <operator-internal credential>"
+      },
+      "request_body": "{ \"aud\": \"https://auth.shop.example\" }",
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"client_assertion\": \"eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.MEQC…\" }",
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ",
+          "signing_key_hint": "Operator signing key — ES256 (EC P-256) — kid op-es-1",
+          "final_output": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "steps": [
+            {
+              "label": "Header",
+              "value": "{ \"alg\": \"ES256\", \"typ\": \"JWT\", \"kid\": \"op-es-1\" }"
+            },
+            {
+              "label": "Payload: this client, for this issuer, for five minutes at most",
+              "value": "{ \"iss\": \"https://agent.example/client.json\",\n  \"sub\": \"https://agent.example/client.json\",\n  \"aud\": \"https://auth.shop.example\",     // the issuer, exactly. Not the token URL.\n  \"iat\": 1797465700,\n  \"exp\": 1797465760,                  // ≤ iat + 5 minutes\n  \"jti\": \"7c2d-a1\" }                  // unique, unguessable"
+            },
+            {
+              "label": "Operator signs with its private key",
+              "value": "ES256( base64url(header) + \".\" + base64url(payload),\n        operator private key  (kid op-es-1) )  →  signature\nJWT = base64url(header) . base64url(payload) . base64url(signature)"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent operator. Private half stays in the operator's signing service."
+            },
+            {
+              "label": "Public half published at",
+              "value": "jwks.json on the operator's domain (https://agent.example/jwks.json)"
+            },
+            {
+              "label": "Verified by",
+              "value": "Shop's auth server looks up kid op-es-1 in the agent's jwks.json (fetched through client_id) and checks iss = sub = client_id, aud = its issuer, exp, and that the jti hasn't been seen."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Client assertion — RFC 7523, private_key_jwt",
+          "typ": "JWT",
+          "raw": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im9wLWVzLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJzdWIiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlIiwiaWF0IjoxNzk3NDY1NzAwLCJleHAiOjE3OTc0NjU3NjAsImp0aSI6IjdjMmQtYTEifQ.zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y",
+          "header": {
+            "alg": "ES256",
+            "typ": "JWT",
+            "kid": "op-es-1"
+          },
+          "payload": {
+            "iss": "https://agent.example/client.json",
+            "sub": "https://agent.example/client.json",
+            "aud": "https://auth.shop.example",
+            "iat": 1797465700,
+            "exp": 1797465760,
+            "jti": "7c2d-a1"
+          },
+          "signature_b64": "zXRfjfTmMTLkmcqwPARyvH8RS72QAbVJvDS1AU_bk1wP4p6pzrhl_Tw2m1wZVOz8aST1kLAUVpNuCSFPlVX16Y"
+        }
+      ],
+      "explanation": "Get a client assertion signed for revocation. Every call to the token endpoint, PAR endpoint or revocation endpoint authenticates the agent with a client assertion. Only a key at jwks_uri may sign it, so the runtime asks the operator's signing service for a fresh one. Each assertion is single-use and expires within five minutes.",
+      "annotations": [
+        "Poppy doesn't define this internal call. The request shape here is illustrative.",
+        "With blind signing (see the last scenario), the operator wouldn't see `aud`, so it couldn't tell which company the assertion is for."
+      ],
+      "header_notes": {
+        "Authorization": "The runtime authenticates to its own operator. This is internal to the operator."
+      }
+    },
+    {
+      "step": 8,
+      "from": "agent",
+      "to": "shop-as",
+      "label": "POST /revoke",
+      "method": "POST",
+      "url": "https://auth.shop.example/revoke",
+      "request_headers": {
+        "Host": "auth.shop.example",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": "token=8xLOxBtZp8Qv3Yw-r3\n&token_type_hint=refresh_token\n&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer\n&client_assertion=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtp…",
+      "response_status": 200,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Sign out: revoke the refresh token. To sign out, the agent revokes every refresh token it holds for the account. The account is signed out once none remain valid, and sessions carry on signed out.",
+      "annotations": [
+        "A user can also disconnect the agent from Shop's account settings. The agent then learns of it from `invalid_token`, or from `invalid_grant` on refresh."
+      ]
+    },
+    {
+      "step": 9,
+      "from": "agent",
+      "to": "shop-api",
+      "label": "API call with old token",
+      "method": "GET",
+      "url": "https://api.shop.example/orders",
+      "request_headers": {
+        "Host": "api.shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP eyJ…new",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…"
+      },
+      "request_body": null,
+      "response_status": 401,
+      "response_headers": {
+        "WWW-Authenticate": "DPoP error=\"invalid_token\""
+      },
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The token no longer works; carry on signed out. The agent drops the token and continues in the session signed out.",
+      "annotations": [
+        "Agent-wide compromise: delegations can't be revoked before they expire. The operator removes the signing key from jwks.json, and its delegations die once company caches expire."
+      ]
+    }
+  ]
+}

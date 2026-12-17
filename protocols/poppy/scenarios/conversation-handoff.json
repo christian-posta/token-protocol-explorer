@@ -1,0 +1,175 @@
+{
+  "id": "poppy-conversation-handoff",
+  "title": "Poppy — Conversation and Handoff",
+  "description": "The exchange needs a judgment call, so the agent continues in a conversation with Shop's Company Agent and asks for a human. Example hosts, IDs and signature values are illustrative; field names, claims and checks follow the Poppy 1.0 spec.",
+  "rfc": "Poppy 1.0",
+  "specUrl": "https://personalagentprotocol.org/docs/1.0/spec",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9449 (DPoP)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9449"
+    },
+    {
+      "label": "RFC 9126 (PAR)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9126"
+    },
+    {
+      "label": "RFC 9728 (Resource Metadata)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9728"
+    }
+  ],
+  "category": "Poppy",
+  "participants": [
+    {
+      "id": "user",
+      "label": "User (browser)",
+      "type": "user"
+    },
+    {
+      "id": "agent",
+      "label": "Agent runtime",
+      "type": "client"
+    },
+    {
+      "id": "shop-chat",
+      "label": "Shop agent (chat)",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "agent",
+      "to": "shop-chat",
+      "label": "POST …/messages",
+      "method": "POST",
+      "url": "https://shop.example/poppy/conversations/c_9a1/messages",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Version": "1.0",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP …",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…",
+        "Content-Type": "application/json"
+      },
+      "request_body": "{ \"id\": \"r_02\",\n  \"message\": { \"author\": { \"type\": \"agent\" },\n    \"text\": \"User wants a different colour, which isn't in stock in their size.\" } }",
+      "response_status": 202,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Send a message, signed in. Later messages in an existing conversation return 202. The conversation now belongs to the client_id, the User ID and, since a token was used, the account.",
+      "annotations": [
+        "`author.type: agent`: the agent is summarizing, so these aren't the user's own words."
+      ]
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "shop-chat",
+      "label": "POST …/handoff",
+      "method": "POST",
+      "url": "https://shop.example/poppy/conversations/c_9a1/handoff",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Version": "1.0",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Content-Type": "application/json"
+      },
+      "request_body": "{ \"id\": \"r_03\" }",
+      "response_status": 202,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Ask for a human. The agent requests a handoff with a new request ID.",
+      "annotations": [
+        "`handoff` becomes `pending`. The agent can withdraw with `…/handoff/cancel`."
+      ]
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "shop-chat",
+      "label": "GET …/events",
+      "method": "GET",
+      "url": "https://shop.example/poppy/conversations/c_9a1/events?cursor=e_0004&wait=30",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{ \"conversation_id\": \"c_9a1\",\n  \"events\": [\n    { \"type\": \"state\", \"handoff\": \"pending\" },\n    { \"type\": \"state\", \"handoff\": \"none\", \"responder\": \"human\" } ],\n  \"cursor\": \"e_0007\", \"has_more\": true,\n  \"working\": false, \"handoff\": \"none\", \"responder\": \"human\", \"closed\": false }",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "A person joins. Handoff moves from pending to none, with responder set to human. Had nobody been available, it would return to none with responder still agent.",
+      "annotations": []
+    },
+    {
+      "step": 4,
+      "from": "agent",
+      "to": "user",
+      "label": "Relay to the user",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Agent UI\nA Shop specialist joined. They're asking which colour you'd accept instead.",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The agent tells the user. The agent relays what's happening and asks the user to answer the specialist.",
+      "annotations": [],
+      "kind": "ui"
+    },
+    {
+      "step": 5,
+      "from": "agent",
+      "to": "shop-chat",
+      "label": "POST …/messages (user)",
+      "method": "POST",
+      "url": "https://shop.example/poppy/conversations/c_9a1/messages",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP …",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…"
+      },
+      "request_body": "{ \"id\": \"r_04\",\n  \"message\": { \"author\": { \"type\": \"human\" }, \"text\": \"Black is fine.\" } }",
+      "response_status": 202,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Pass along the user's own words. The user typed the reply, so author.type is human. If the agent had translated or paraphrased it, it would have to be agent.",
+      "annotations": []
+    },
+    {
+      "step": 6,
+      "from": "agent",
+      "to": "shop-chat",
+      "label": "POST …/close",
+      "method": "POST",
+      "url": "https://shop.example/poppy/conversations/c_9a1/close",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…"
+      },
+      "request_body": null,
+      "response_status": 202,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Close the conversation. The agent first reads events until working is false, because a close may drop pending requests. Later writes get 409 conversation_closed.",
+      "annotations": [
+        "A Direct Conversation (`parent_conversation_id`) lets Shop talk to the user without the agent. The parent then sees only `direct_opened` and `direct_closed`."
+      ]
+    }
+  ]
+}

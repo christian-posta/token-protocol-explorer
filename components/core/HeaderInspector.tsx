@@ -9,6 +9,11 @@ const HEADER_TOOLTIPS: Record<string, string> = {
   "Content-Type": "Media type of the request or response body",
   Location: "Redirect target URL (used in 302 responses)",
   "WWW-Authenticate": "Authentication challenge from the server",
+  "Poppy-Session": "Poppy: per-request JWT signed by the agent's delegated key; carries the delegation (poppy_dlg) and names the agent, session and pseudonymous user",
+  "Poppy-Version": "Poppy: protocol version, fixed for the whole session",
+  "Poppy-Extensions": "Poppy: extensions in use for this session (RFC 9651 list)",
+  DPoP: "RFC 9449 proof-of-possession JWT, signed by the key the access token is bound to",
+  "Idempotency-Key": "Lets the server deduplicate retried writes",
   "oauth_consumer_key": "Identifies the client application (Consumer Key)",
   "oauth_nonce": "Unique random value per request — prevents replay attacks",
   "oauth_signature": "HMAC-SHA1 (or other method) signature computed over the base string",
@@ -39,7 +44,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function HeaderRow({ name, value }: { name: string; value: string }) {
+function HeaderRow({ name, value, note }: { name: string; value: string; note?: string }) {
   const [open, setOpen] = useState(false);
   const lower = name.toLowerCase();
   const isOAuth = OAUTH_HEADER_KEYS.has(lower);
@@ -75,6 +80,7 @@ function HeaderRow({ name, value }: { name: string; value: string }) {
               </span>
             )}
           </div>
+          {note && <p className="text-[11px] text-foreground/60 mb-1 leading-relaxed">{note}</p>}
           {isLong ? (
             <div>
               <p className="text-[11px] font-mono text-muted-foreground break-all">
@@ -106,6 +112,9 @@ interface HeaderInspectorProps {
   responseStatus?: number;
   method?: string;
   url?: string;
+  kind?: "http" | "local" | "ui";
+  headerNotes?: Record<string, string>;
+  noResponse?: boolean;
 }
 
 export function HeaderInspector({
@@ -116,8 +125,24 @@ export function HeaderInspector({
   responseStatus,
   method,
   url,
+  kind,
+  headerNotes,
+  noResponse,
 }: HeaderInspectorProps) {
   const [tab, setTab] = useState<"request" | "response">("request");
+
+  if (kind === "local" || kind === "ui") {
+    const text = typeof requestBody === "string" ? requestBody : JSON.stringify(requestBody, null, 2);
+    return (
+      <div className="rounded-lg border border-border bg-card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-2">
+          <span className="text-xs font-medium">{kind === "ui" ? "In the agent's UI (not HTTP)" : "Local operation (nothing on the wire)"}</span>
+          <CopyButton text={text ?? ""} />
+        </div>
+        <pre className="px-4 py-3 text-[11px] font-mono text-muted-foreground overflow-x-auto whitespace-pre-wrap break-all">{text}</pre>
+      </div>
+    );
+  }
 
   const headers = tab === "request" ? requestHeaders : responseHeaders;
   const body = tab === "request" ? requestBody : responseBody;
@@ -133,7 +158,7 @@ export function HeaderInspector({
     <div className="rounded-lg border border-border bg-card overflow-hidden">
       <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-2">
         <div className="flex gap-1">
-          {(["request", "response"] as const).map((t) => (
+          {(noResponse ? (["request"] as const) : (["request", "response"] as const)).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -148,7 +173,7 @@ export function HeaderInspector({
             </button>
           ))}
         </div>
-        {responseStatus && tab === "response" && (
+        {!!responseStatus && tab === "response" && (
           <span className={`text-xs font-mono font-bold ${statusColorClass}`}>{responseStatus}</span>
         )}
       </div>
@@ -165,10 +190,16 @@ export function HeaderInspector({
           <p className="px-4 py-3 text-xs text-muted-foreground">No headers</p>
         ) : (
           Object.entries(headers).map(([name, value]) => (
-            <HeaderRow key={name} name={name} value={value} />
+            <HeaderRow key={name} name={name} value={value} note={headerNotes?.[name]} />
           ))
         )}
       </div>
+
+      {(body === undefined || body === null) && (
+        <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+          No body{tab === "request" && method === "GET" ? ": a GET carries none." : "."}
+        </p>
+      )}
 
       {body !== undefined && body !== null && (
         <div className="border-t border-border bg-muted/10">

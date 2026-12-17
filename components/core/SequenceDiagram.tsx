@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { Participant, ProtocolStep } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,27 @@ export function SequenceDiagram({
   currentStep,
   onStepClick,
 }: SequenceDiagramProps) {
+  const currentRef = useRef<SVGGElement | null>(null);
+  useEffect(() => {
+    // Keep the current step in view in long scenarios. Scroll vertically only:
+    // scrollIntoView would also shift the diagram sideways and clip the first lane.
+    const el = currentRef.current;
+    if (!el) return;
+    let scroller = el.parentElement;
+    while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) {
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) return;
+    const box = el.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    const margin = 24;
+    if (box.top < view.top + margin) {
+      scroller.scrollBy({ top: box.top - view.top - margin, behavior: "smooth" });
+    } else if (box.bottom > view.bottom - margin) {
+      scroller.scrollBy({ top: box.bottom - view.bottom + margin, behavior: "smooth" });
+    }
+  }, [currentStep]);
+
   const totalWidth = participants.length * LANE_WIDTH + LANE_PADDING * 2;
   const totalHeight = HEADER_HEIGHT + steps.length * STEP_HEIGHT + 40;
 
@@ -123,7 +145,10 @@ export function SequenceDiagram({
           const isCurrent = idx === currentStep;
           const isFuture = idx > currentStep;
           const isResponse = step.is_response;
-          const arrowColor = isCurrent
+          const neutral = step.kind === "ui" || (step.no_response && !step.response_status);
+          const arrowColor = neutral
+            ? isCurrent ? "#cbd5e1" : isPast ? "#94a3b888" : "#475569"
+            : isCurrent
             ? statusColor(step.response_status)
             : isPast
             ? statusColor(step.response_status) + "88"
@@ -136,11 +161,49 @@ export function SequenceDiagram({
           const arrowEndX = toX + dir * -8;
           const retFromX = toX + dir * -14;
           const retEndX = fromX + dir * 14;
-          const showReturn = !isResponse && !isFuture;
+          const isLocal = step.kind === "local" || step.from === step.to;
+          const isUi = step.kind === "ui";
+          const showReturn = !isResponse && !isFuture && !isUi && !step.no_response;
+
+          if (isLocal) {
+            const label = step.label.length > 32 ? step.label.slice(0, 31) + "…" : step.label;
+            const w = Math.min(Math.max(label.length * 6 + 24, 100), LANE_WIDTH * 2 - 12);
+            const x0 = Math.max(4, Math.min(totalWidth - w - 4, fromX - w / 2));
+            const noteColor = isCurrent ? "#f1f5f9" : isFuture ? "#334155" : "#94a3b8";
+            return (
+              <g
+                key={step.step}
+                ref={isCurrent ? currentRef : undefined}
+                onClick={() => !isFuture && onStepClick(idx)}
+                className={cn(isFuture ? "cursor-default" : "cursor-pointer")}
+                opacity={isFuture ? 0.35 : 1}
+              >
+                <rect
+                  x={x0}
+                  y={y - 14}
+                  width={w}
+                  height={28}
+                  rx={5}
+                  fill={isCurrent ? "#1e293b" : "#0f172a"}
+                  stroke={isCurrent ? "#f1f5f9" : "#475569"}
+                  strokeWidth={1}
+                  strokeDasharray="4 3"
+                />
+                <circle cx={x0} cy={y - 14} r={9} fill={isCurrent ? "#f1f5f9" : "#0f172a"} stroke="#475569" strokeWidth={1} />
+                <text x={x0} y={y - 10} textAnchor="middle" fill={isCurrent ? "#0f172a" : "#94a3b8"} fontSize={9} fontWeight={600} fontFamily="var(--font-geist-mono)">
+                  {idx + 1}
+                </text>
+                <text x={x0 + w / 2} y={y + 4} textAnchor="middle" fill={noteColor} fontSize={10} fontWeight={isCurrent ? 600 : 400} fontFamily="var(--font-geist-sans)">
+                  {label}
+                </text>
+              </g>
+            );
+          }
 
           return (
             <g
               key={step.step}
+              ref={isCurrent ? currentRef : undefined}
               onClick={() => !isFuture && onStepClick(idx)}
               className={cn(isFuture ? "cursor-default" : "cursor-pointer")}
             >
@@ -182,7 +245,7 @@ export function SequenceDiagram({
                   y2={y}
                   stroke={arrowColor}
                   strokeWidth={isResponse ? 1.5 : 2}
-                  strokeDasharray={isResponse ? "5 3" : undefined}
+                  strokeDasharray={isResponse ? "5 3" : isUi ? "2 3" : undefined}
                   initial={{ pathLength: 0, opacity: 0 }}
                   animate={{ pathLength: 1, opacity: 1 }}
                   transition={{ duration: 0.4, ease: "easeOut" }}
@@ -195,7 +258,7 @@ export function SequenceDiagram({
                   y2={y}
                   stroke={arrowColor}
                   strokeWidth={isResponse ? 1.5 : 2}
-                  strokeDasharray={isResponse ? "5 3" : undefined}
+                  strokeDasharray={isResponse ? "5 3" : isUi ? "2 3" : undefined}
                   opacity={isFuture ? 0.2 : 0.7}
                 />
               )}

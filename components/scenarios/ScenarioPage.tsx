@@ -197,9 +197,13 @@ export function ScenarioPage({ scenario }: ScenarioPageProps) {
             <div className="max-h-[min(22vh,10rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-border bg-muted/10 px-4 py-3">
               <div className="mb-2 flex min-w-0 items-center gap-2">
                 <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">
-                  {step.method} {step.url}
+                  {step.kind === "local"
+                    ? "Local operation: nothing on the wire"
+                    : step.kind === "ui"
+                      ? "In the agent's UI: not HTTP"
+                      : `${step.method} ${step.url}`}
                 </span>
-                <span
+                {step.response_status > 0 && <span
                   className={cn(
                     "ml-auto shrink-0 font-mono text-[10px] font-bold",
                     step.response_status < 300
@@ -210,7 +214,7 @@ export function ScenarioPage({ scenario }: ScenarioPageProps) {
                   )}
                 >
                   {step.response_status}
-                </span>
+                </span>}
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 {step.explanation}
@@ -339,6 +343,9 @@ export function ScenarioPage({ scenario }: ScenarioPageProps) {
                       requestBody={step.request_body}
                       responseBody={step.response_body}
                       responseStatus={step.response_status}
+                      kind={step.kind}
+                      headerNotes={step.header_notes}
+                      noResponse={step.no_response}
                     />
 
                     {/* Crypto Artifacts */}

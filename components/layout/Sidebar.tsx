@@ -131,6 +131,19 @@ const AGENT_FLOW_NAV: NavSection[] = [
       { label: "Cross-Domain AI Agent", href: "/agent-flows/actor-profile/cross-domain-ai-agent" },
     ],
   },
+  {
+    title: "Poppy (Personal Agent Protocol)",
+    color: "text-fuchsia-400",
+    icon: "bot",
+    items: [
+      { label: "Discover, Sign In, First Call", href: "/agent-flows/poppy/core-flow" },
+      { label: "Token for an MCP Server", href: "/agent-flows/poppy/mcp-token" },
+      { label: "Browser Join", href: "/agent-flows/poppy/browser-join" },
+      { label: "Conversation and Handoff", href: "/agent-flows/poppy/conversation-handoff" },
+      { label: "Refresh, Rotate, Sign Out", href: "/agent-flows/poppy/lifecycle" },
+      { label: "Blind-Signed Delegation (§10.7)", href: "/agent-flows/poppy/blind-signing" },
+    ],
+  },
 ];
 
 function SidebarSection({ section, defaultOpen }: { section: NavSection; defaultOpen: boolean }) {

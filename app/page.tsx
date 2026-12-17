@@ -35,6 +35,24 @@ const AGENT_FLOWS = [
       { label: "Cross-Domain AI Agent", href: "/agent-flows/actor-profile/cross-domain-ai-agent", comingSoon: false },
     ],
   },
+  {
+    id: "poppy",
+    name: "Poppy (Personal Agent Protocol)",
+    draft: "Poppy 1.0",
+    draftUrl: "https://personalagentprotocol.org/docs/1.0/spec",
+    accent: "border-fuchsia-500/35 hover:border-fuchsia-500/55",
+    iconWrap: "bg-fuchsia-500/15 text-fuchsia-400",
+    description:
+      "Open protocol from Sierra and Meta for how a person's AI agent works with a company on their behalf. Follow every message: discovery, the operator-signed delegation and per-request Session JWT, a signed-out session, sign-in with PAR, PKCE and DPoP, then MCP, browser and conversation channels, refresh and sign-out, and blind-signed delegations.",
+    scenarios: [
+      { label: "Discover, Sign In, First Call", href: "/agent-flows/poppy/core-flow", comingSoon: false },
+      { label: "Token for an MCP Server", href: "/agent-flows/poppy/mcp-token", comingSoon: false },
+      { label: "Browser Join", href: "/agent-flows/poppy/browser-join", comingSoon: false },
+      { label: "Conversation and Handoff", href: "/agent-flows/poppy/conversation-handoff", comingSoon: false },
+      { label: "Refresh, Rotate, Sign Out", href: "/agent-flows/poppy/lifecycle", comingSoon: false },
+      { label: "Blind-Signed Delegation (§10.7)", href: "/agent-flows/poppy/blind-signing", comingSoon: false },
+    ],
+  },
 ];
 
 const PROTOCOLS = [

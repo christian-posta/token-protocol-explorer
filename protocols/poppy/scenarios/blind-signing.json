@@ -1,0 +1,167 @@
+{
+  "id": "poppy-blind-signing",
+  "title": "Poppy — Blind-Signed Delegation (§10.7)",
+  "description": "The same delegation as core step 8, but the operator signs it without seeing it (RFC 9474). The operator can't later link the delegation, or the delegated key that shows up in Shop's traffic, to Shop. Example hosts, IDs and signature values are illustrative; field names, claims and checks follow the Poppy 1.0 spec.",
+  "rfc": "Poppy 1.0",
+  "specUrl": "https://personalagentprotocol.org/docs/1.0/spec",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9449 (DPoP)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9449"
+    },
+    {
+      "label": "RFC 9126 (PAR)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9126"
+    },
+    {
+      "label": "RFC 9728 (Resource Metadata)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9728"
+    },
+    {
+      "label": "RFC 9474 (Blind RSA)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9474"
+    }
+  ],
+  "category": "Poppy",
+  "participants": [
+    {
+      "id": "device",
+      "label": "User's device",
+      "type": "client"
+    },
+    {
+      "id": "operator",
+      "label": "Agent operator",
+      "type": "kms"
+    },
+    {
+      "id": "shop-api",
+      "label": "Shop API + agent",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "device",
+      "to": "device",
+      "label": "Write delegation on device",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Signing input  (msg)\nheader  = { \"alg\": \"PS384\", \"typ\": \"poppy-delegation+jwt\", \"kid\": \"op-rsa-1\" }\npayload = { \"iss\": \"https://agent.example/client.json\",\n            \"cnf\": { \"jwk\": { …delegated public key… } },\n            \"iat\": 1797465000, \"exp\": 1797551400,\n            \"jti\": \"r8Vq…random, made here\" }\nmsg = base64url(header) + \".\" + base64url(payload)",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The device writes the whole delegation, including jti. In this model the user's device builds the complete delegation JWT itself and picks kid op-rsa-1, the operator's RSA blind-signing key.",
+      "annotations": [
+        "Because the blind scheme used is deterministic, the signed message must contain an unguessable value. The `jti` plays that role, so it must be generated on the user's device."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 2,
+      "from": "device",
+      "to": "device",
+      "label": "Blind the message",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// RFC 9474 Blind\n(blinded_msg, inv) = Blind(pk_op_rsa_1, msg)\n// keep inv secret on the device; send only blinded_msg",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Blind the signing input with the operator's public key. Using RFC 9474 (the RSABSSA-SHA384-PSS-Deterministic variant) and the operator's public RSA key from jwks.json, the device turns msg into a blinded value that looks random.",
+      "annotations": [],
+      "kind": "local"
+    },
+    {
+      "step": 3,
+      "from": "device",
+      "to": "operator",
+      "label": "POST blinded message",
+      "method": "POST",
+      "url": "https://signer.agent.example/blind-sign",
+      "request_headers": {
+        "Host": "signer.agent.example",
+        "Authorization": "Bearer <operator-internal credential>"
+      },
+      "request_body": "{ \"kid\": \"op-rsa-1\", \"blinded_msg\": \"q2B9…random-looking bytes…\" }",
+      "response_status": 200,
+      "response_headers": {},
+      "response_body": "{ \"blind_sig\": \"Zr7o…\" }",
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "blind_sig = BlindSign(sk_op_rsa_1, blinded_msg)\n// the operator never sees msg",
+          "signing_key_hint": "Operator blind-signing key — RSA 2048+, PS384 (RSABSSA-SHA384-PSS-Deterministic) — kid op-rsa-1",
+          "final_output": "(blind signature, unblinded on the device)",
+          "steps": [
+            {
+              "label": "Operator computes",
+              "value": "blind_sig = BlindSign(sk_op_rsa_1, blinded_msg)\n// the operator never sees msg"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent operator. It signs blinded messages without seeing their content."
+            },
+            {
+              "label": "Public half published at",
+              "value": "jwks.json on the operator's domain"
+            },
+            {
+              "label": "Verified by",
+              "value": "Nobody verifies blind_sig directly. The device turns it into an ordinary signature in the next step."
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The operator signs without seeing the content. The operator signs the blinded value with its RSA private key. It sees no iss, cnf, exp or jti, only that a signature was requested and when.",
+      "annotations": [
+        "Poppy doesn't define this call, so the shape is illustrative.",
+        "A blind-signing agent must blind-sign client assertions too, which hides their `aud`. It must not treat a key signature as its own systems' approval."
+      ]
+    },
+    {
+      "step": 4,
+      "from": "device",
+      "to": "device",
+      "label": "Unblind → PS384 JWT",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// RFC 9474 Finalize\nsig = Finalize(pk_op_rsa_1, msg, blind_sig, inv)   // also verifies it\ndelegation = msg + \".\" + base64url(sig)",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Unblind to get a normal signature. The device removes the blinding with inv. The result is a standard RSASSA-PSS (PS384) signature over msg, and the compact JWT looks exactly like any other delegation.",
+      "annotations": [],
+      "kind": "local"
+    },
+    {
+      "step": 5,
+      "from": "shop-api",
+      "to": "shop-api",
+      "label": "Shop verifies normally",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Shop\nverify_PS384(jwks[\"op-rsa-1\"], delegation)   // ordinary JWT verification\n→ then verify the Session JWT with cnf.jwk, as usual",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Shop can't tell it was blind-signed. Shop runs exactly the same checks as in core step 13: kid op-rsa-1 from jwks.json, PS384 verification, typ, iss and exp. That's why companies must accept PS384.",
+      "annotations": [],
+      "kind": "local"
+    }
+  ]
+}

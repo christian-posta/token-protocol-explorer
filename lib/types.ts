@@ -62,6 +62,16 @@ export interface ProtocolStep {
   explanation: string;
   annotations: string[];
   is_response?: boolean;
+
+  // Optional extensions (all backward compatible):
+  // kind "local" = an actor works alone, nothing on the wire (from === to); drawn as a note.
+  //   request_body holds the operation to show.
+  // kind "ui" = a non-HTTP hand-off (e.g. agent app → user); drawn dotted, no return arrow.
+  kind?: "http" | "local" | "ui";
+  // A request whose response arrives in a later is_response step (no auto return arrow).
+  no_response?: boolean;
+  // Per-header explanations shown under each header name in the inspector.
+  header_notes?: Record<string, string>;
 }
 
 // ─── Scenarios ───────────────────────────────────────────────────────────────

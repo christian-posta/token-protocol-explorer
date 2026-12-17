@@ -1,0 +1,228 @@
+{
+  "id": "poppy-browser-join",
+  "title": "Poppy — Browser Join",
+  "description": "Part of the task only works on Shop's website. The agent's browser joins the same Poppy session, signed in, without the access token ever reaching the browser. This assumes the sign-in also granted poppy:browser-sign-in. Example hosts, IDs and signature values are illustrative; field names, claims and checks follow the Poppy 1.0 spec.",
+  "rfc": "Poppy 1.0",
+  "specUrl": "https://personalagentprotocol.org/docs/1.0/spec",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9449 (DPoP)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9449"
+    },
+    {
+      "label": "RFC 9126 (PAR)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9126"
+    },
+    {
+      "label": "RFC 9728 (Resource Metadata)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9728"
+    }
+  ],
+  "category": "Poppy",
+  "participants": [
+    {
+      "id": "agent-browser",
+      "label": "Agent's browser",
+      "type": "user"
+    },
+    {
+      "id": "agent",
+      "label": "Agent runtime",
+      "type": "client"
+    },
+    {
+      "id": "shop-web",
+      "label": "Shop website",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "agent-browser",
+      "to": "shop-web",
+      "label": "GET /poppy/join",
+      "method": "GET",
+      "url": "https://shop.example/poppy/join",
+      "request_headers": {
+        "Host": "shop.example",
+        "Accept": "text/html"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "text/html",
+        "Set-Cookie": "__Host-poppy_join=jn_44c1; Secure; HttpOnly; SameSite=Lax; Path=/"
+      },
+      "response_body": "<form method=\"post\" action=\"/poppy/join\">\n  <input type=\"hidden\" name=\"code\" value=\"Xy7Lq2\">\n</form>",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The agent's browser asks to join. The browser the agent drives loads the browser_session_endpoint from poppy.json. Shop returns a page holding a one-time code and sets a join cookie.",
+      "annotations": [
+        "The code must come back together with this cookie, and the page can't be framed (§10.6)."
+      ],
+      "header_notes": {
+        "Set-Cookie": "Ties the later form post to this browser."
+      }
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "agent",
+      "label": "Read code, sign proofs",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Runtime\ncode = page.querySelector(\"input[name=code]\").value   // \"Xy7Lq2\"\nsession_jwt = sign(delegated_priv, htm \"POST\", htu \".../poppy/join/authorize\", ath)\ndpop_proof  = sign(dpop_priv,      htm \"POST\", htu \".../poppy/join/authorize\", ath)",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "jwt",
+          "raw_input": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3hac1JHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNeKApiJ9.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInNpZCI6InE5WGsyTHIwIiwic3ViIjoidV83ZjNhOWMiLCJhZ2VudF9pZCI6ImFfc2hvcF8yZCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Nob3AuZXhhbXBsZS9wb3BweS9qb2luL2F1dGhvcml6ZSIsImlhdCI6MTc5NzQ2NTYwMCwianRpIjoicy0xNTIxZjEiLCJhdGgiOiJmVUh5TzJyMlozRFrigKYifQ",
+          "signing_key_hint": "Delegated key — ES256 (EC P-256) — kid RFC 7638 thumbprint of its public JWK",
+          "final_output": "1vIXJ0bPRIdic7fzcSKJOe0HjlnvyQ9Ho2kY19UR1DgkP3jby9YJ-VVCKdCLNEw_Po7OLw3QgW_3hPKH2HSFWc",
+          "steps": [
+            {
+              "label": "Header: names the signing key and carries the delegation that vouches for it",
+              "value": "{ \"typ\": \"poppy-session+jwt\",\n  \"alg\": \"ES256\",\n  \"kid\": \"NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs\",  // thumbprint of the delegated public key\n  \"poppy_dlg\": \"eyJhbGciOiJFUzI1NiIsInR5cCI6InBvcHB5…\" }               // the delegation from step 8"
+            },
+            {
+              "label": "Payload: who, which session, and exactly which request",
+              "value": "{ \"iss\": \"https://agent.example/client.json\",   // the agent (client_id)\n  \"aud\": \"https://shop.example\",                 // the company this is for\n  \"sid\": \"q9Xk2Lr0\",                             // the session\n  \"sub\": \"u_7f3a9c\",                             // pseudonymous User ID\n  \"agent_id\": \"a_shop_2d\",                       // optional\n  \"htm\": \"POST\",\n  \"htu\": \"https://shop.example/poppy/join/authorize\",\n  \"iat\": 1797465600,\n  \"jti\": \"s-1521f1\",\n  \"ath\": \"fUHyO2r2Z3DZ…\" }"
+            },
+            {
+              "label": "Sign with the delegated private key",
+              "value": "ES256( base64url(header) + \".\" + base64url(payload),\n        delegated private key )  →  signature\nJWT = base64url(header) . base64url(payload) . base64url(signature)"
+            },
+            {
+              "label": "Private half held by",
+              "value": "Agent runtime, in signing code the model can't read (spec §10.2)."
+            },
+            {
+              "label": "Public half published at",
+              "value": "Inside the delegation as cnf.jwk. The delegation rides in every Session JWT's poppy_dlg header."
+            },
+            {
+              "label": "Verified by",
+              "value": "Shop takes the delegation out of poppy_dlg and verifies it with the operator's public key (kid op-es-1 from jwks.json). Then it verifies this JWT with the public key inside the delegation (cnf.jwk)."
+            }
+          ]
+        }
+      ],
+      "tokens": [
+        {
+          "name": "Session JWT — Poppy-Session header",
+          "typ": "poppy-session+jwt",
+          "raw": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3hac1JHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNeKApiJ9.eyJpc3MiOiJodHRwczovL2FnZW50LmV4YW1wbGUvY2xpZW50Lmpzb24iLCJhdWQiOiJodHRwczovL3Nob3AuZXhhbXBsZSIsInNpZCI6InE5WGsyTHIwIiwic3ViIjoidV83ZjNhOWMiLCJhZ2VudF9pZCI6ImFfc2hvcF8yZCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Nob3AuZXhhbXBsZS9wb3BweS9qb2luL2F1dGhvcml6ZSIsImlhdCI6MTc5NzQ2NTYwMCwianRpIjoicy0xNTIxZjEiLCJhdGgiOiJmVUh5TzJyMlozRFrigKYifQ.1vIXJ0bPRIdic7fzcSKJOe0HjlnvyQ9Ho2kY19UR1DgkP3jby9YJ-VVCKdCLNEw_Po7OLw3QgW_3hPKH2HSFWc",
+          "header": {
+            "typ": "poppy-session+jwt",
+            "alg": "ES256",
+            "kid": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+            "poppy_dlg": "eyJhbGciOiJFUzI1NiIsInR5cCI6InBvcHB5…"
+          },
+          "payload": {
+            "iss": "https://agent.example/client.json",
+            "aud": "https://shop.example",
+            "sid": "q9Xk2Lr0",
+            "sub": "u_7f3a9c",
+            "agent_id": "a_shop_2d",
+            "htm": "POST",
+            "htu": "https://shop.example/poppy/join/authorize",
+            "iat": 1797465600,
+            "jti": "s-1521f1",
+            "ath": "fUHyO2r2Z3DZ…"
+          },
+          "signature_b64": "1vIXJ0bPRIdic7fzcSKJOe0HjlnvyQ9Ho2kY19UR1DgkP3jby9YJ-VVCKdCLNEw_Po7OLw3QgW_3hPKH2HSFWc"
+        }
+      ],
+      "explanation": "The runtime reads the code and signs for /authorize. The runtime, not the browser, authorizes the code. It signs a Session JWT and a DPoP proof for POST /poppy/join/authorize.",
+      "annotations": [],
+      "kind": "local"
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "shop-web",
+      "label": "POST /poppy/join/authorize",
+      "method": "POST",
+      "url": "https://shop.example/poppy/join/authorize",
+      "request_headers": {
+        "Host": "shop.example",
+        "Poppy-Version": "1.0",
+        "Poppy-Session": "eyJ0eXAiOiJwb3BweS1zZXNzaW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiTnpiTHNYaDh1RENjZC02TU53WEY0V183bm9XWEZaQWZIa3habFJHQzlYcyIsInBvcHB5X2RsZyI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW5SNWNDSTZJbkJ2Y0hCNUxXUmxiR1ZuWVhScGIyNHJhbmQwSWl3aWEybGtJam9pYjNBdFpYTXRNU0o5LmV5SnBjM01pT2lKb2RIUndjem92TDJGblpXNTBMbVY0WVcxd2JHVXZZMnhwWlc1MExtcHpiMjRpZlEuU0lH…",
+        "Authorization": "DPoP eyJhbGciOiJFUzI1NiIsImtpZCI6InNob3AtYXQt…",
+        "DPoP": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoibDhkV2Y5UmI0d0JqX2N0cUE1Q2xjNlBKb0NEZTFqN1F4R2M1b3FtUEo0MCIsInkiOiJZMEdUZWVjSU5MS3d6WHFxbHhnSjJ5MzU1ZEtMWldEd1FfX3lNNVZuMWRBIn19.eyJqdGkiOiJlMXo4LWQwOSIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL2F1dGguc2hvcC5leGFtcGxlL3Rva2VuIiwiaWF0IjoxNzk3NDY1OTAwfQ.n4…",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": "code=Xy7Lq2",
+      "response_status": 204,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The runtime authorizes the code for this session. The runtime binds the code to its Poppy session and, because it sends the token, to the signed-in account.",
+      "annotations": [
+        "The token needs `poppy:browser-sign-in`.",
+        "Joining without a token joins signed out and ends any web sign-in."
+      ],
+      "header_notes": {
+        "Authorization": "Never sent to the browser."
+      }
+    },
+    {
+      "step": 4,
+      "from": "agent-browser",
+      "to": "shop-web",
+      "label": "POST /poppy/join (form)",
+      "method": "POST",
+      "url": "https://shop.example/poppy/join",
+      "request_headers": {
+        "Host": "shop.example",
+        "Cookie": "__Host-poppy_join=jn_44c1",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "request_body": "code=Xy7Lq2",
+      "response_status": 302,
+      "response_headers": {
+        "Set-Cookie": "shop_session=ss_91…; Secure; HttpOnly; SameSite=Lax; Path=/",
+        "Location": "/account/orders"
+      },
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The browser submits the form and gets Shop's session cookie. The browser posts the code with its join cookie. Shop sets its normal website session cookie, scoped to the authorized account and scopes.",
+      "annotations": [
+        "Each code works once, and a bad one returns `invalid_request`.",
+        "The cookie must not outlive the Poppy session. Signing out or disconnecting stops it working, and each re-join replaces it.",
+        "If poppy:browser-sign-in grants full account access instead, Shop must say so, ask for approval, and set `web.unscoped: true`."
+      ],
+      "header_notes": {
+        "Set-Cookie": "Shop's usual cookie, limited to orders:read and orders:write."
+      }
+    },
+    {
+      "step": 5,
+      "from": "agent-browser",
+      "to": "shop-web",
+      "label": "GET /account/orders",
+      "method": "GET",
+      "url": "https://shop.example/account/orders",
+      "request_headers": {
+        "Host": "shop.example",
+        "Cookie": "shop_session=ss_91…"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "text/html"
+      },
+      "response_body": "<h1>Your orders</h1> … pick a drop-off slot …",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Normal browsing, as the account. From here it's ordinary website traffic. The page should show a visible error naming any missing scope when it refuses an action.",
+      "annotations": []
+    }
+  ]
+}

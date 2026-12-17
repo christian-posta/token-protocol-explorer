@@ -25,6 +25,13 @@ const CLAIM_TOOLTIPS: Record<string, string> = {
   s256: "SHA-256 hash of the mission blob — immutable mission fingerprint",
   act: "Authorized actor chain — records delegation/call-chaining path",
   resource: "Resource identifier this token grants access to",
+  sid: "Poppy session ID — random, chosen by the agent; a new sid starts a session",
+  htm: "HTTP method this JWT is bound to",
+  htu: "HTTP URL (no query or fragment) this JWT is bound to",
+  ath: "Hash of the access token (base64url SHA-256) — binds this JWT to that token",
+  agent_id: "Poppy Agent ID — optional, which of the user's agents is acting",
+  poppy_dlg: "Poppy delegation JWT (signed by an operator key) vouching for the key that signed this JWT",
+  kid: "Key ID — which key signed this JWT",
 };
 
 function ClaimTooltip({ name }: { name: string }) {
