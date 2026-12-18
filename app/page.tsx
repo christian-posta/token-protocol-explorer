@@ -131,6 +131,22 @@ const PROTOCOLS = [
     ],
   },
   {
+    id: "web-bot-auth",
+    name: "Web Bot Auth",
+    rfc: "draft-ietf-webbotauth-httpsig-protocol-01",
+    rfcUrl: "https://datatracker.ietf.org/doc/html/draft-ietf-webbotauth-httpsig-protocol-01",
+    accent: "border-blue-500/35 hover:border-blue-500/55",
+    iconWrap: "bg-blue-500/15 text-blue-400",
+    description:
+      "How bots and AI agents identify themselves to websites. The agent signs each request with HTTP Message Signatures and names an https URL where its keys live; the origin resolves that key directory, and the URL becomes the agent's identity. Follow discovery, a signed directory, Accept-Signature challenges with nonces, two signatures from an agent and a remote browser, and key rotation through an outage.",
+    scenarios: [
+      { label: "Signed Request + Key Discovery", href: "/web-bot-auth/signed-request" },
+      { label: "Accept-Signature Challenge", href: "/web-bot-auth/signature-challenge" },
+      { label: "Agent + Remote Browser", href: "/web-bot-auth/remote-browser" },
+      { label: "Key Rotation + Outage", href: "/web-bot-auth/key-rotation" },
+    ],
+  },
+  {
     id: "cb4a",
     name: "Credential Broker for Agents",
     rfc: "draft-hartman-cb4a-00",

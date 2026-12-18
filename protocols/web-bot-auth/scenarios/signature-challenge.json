@@ -1,0 +1,307 @@
+{
+  "id": "web-bot-auth-signature-challenge",
+  "title": "Web Bot Auth — Accept-Signature Challenge, Nonce and Replay",
+  "description": "The origin's API only serves signed traffic. An unsigned request gets 403 with Accept-Signature, which names exactly what to sign and supplies a nonce. The agent signs to order and gets in. When the identical signed request arrives again, the origin sees the nonce reused, answers 429 and asks for a fresh signature. The origin already holds agent.example's keys from an earlier fetch. Hosts, paths and timestamps are illustrative. The keys are demo Ed25519 keys made for this explorer, and every keyid, Content-Digest and signature shown is computed from them, so you can check each one yourself.",
+  "rfc": "draft-ietf-webbotauth-httpsig-protocol-01",
+  "specUrl": "https://datatracker.ietf.org/doc/html/draft-ietf-webbotauth-httpsig-protocol-01",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9421 (HTTP Message Signatures)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9421"
+    },
+    {
+      "label": "RFC 9651 (Structured Fields)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9651"
+    },
+    {
+      "label": "RFC 8037 (Ed25519 JWK thumbprint)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc8037#appendix-A.3"
+    },
+    {
+      "label": "RFC 9530 (Content-Digest)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9530"
+    }
+  ],
+  "category": "Web Bot Auth",
+  "participants": [
+    {
+      "id": "agent",
+      "label": "Agent",
+      "type": "client"
+    },
+    {
+      "id": "origin",
+      "label": "Origin API",
+      "type": "server"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "agent",
+      "to": "origin",
+      "label": "GET headlines (unsigned)",
+      "method": "GET",
+      "url": "https://news.example/api/v1/headlines?section=tech",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "application/json"
+      },
+      "request_body": null,
+      "response_status": 403,
+      "response_headers": {
+        "Content-Type": "application/problem+json",
+        "Accept-Signature": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created;expires;nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+        "Cache-Control": "no-store"
+      },
+      "response_body": "{\n  \"type\": \"about:blank\",\n  \"title\": \"Signature required\",\n  \"status\": 403,\n  \"detail\": \"Sign this request as described in Accept-Signature.\"\n}",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The agent only signs when asked (conditional signing). The origin requires a signature on this API, so it refuses with 403 and an Accept-Signature field. That field is the exact recipe: label sig1, these five components, include created and expires, use this nonce, and tag it web-bot-auth.",
+      "annotations": [
+        "§5.3: an origin that expects a signature SHOULD request one with Accept-Signature, and SHOULD include it in a 403 refusal.",
+        "§5.3: an origin can also serve the unsigned request and put Accept-Signature on the 200, to say signed requests would be treated differently.",
+        "§5.3: signature requests MUST be consistent with §5.2, which is why the recipe includes @authority and the Signature-Agent member.",
+        "\"@query-param\";name=\"section\" covers one query parameter by name, which survives intermediaries reordering the query string (@target-uri would not).",
+        "Appendix C.9: conditional signing costs a round trip whenever the origin requires a signature."
+      ],
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Accept-Signature": "RFC 9421 §5.1: the signature the origin wants, under this label, with these components and parameters. A bare created/expires means 'include one'; nonce carries the value to use.",
+        "Cache-Control": "How long the verifier may keep this key set. The cache lifetime also bounds how long a key removed from the directory keeps verifying."
+      }
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "agent",
+      "label": "Fulfil Accept-Signature",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// RFC 9421 §5.2: same label, same components, every requested parameter\nAccept-Signature: sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created;expires;nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"\n\n// Signature base\n\"@method\": GET\n\"@authority\": news.example\n\"@path\": /api/v1/headlines\n\"@query-param\";name=\"section\": tech\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /api/v1/headlines\n\"@query-param\";name=\"section\": tech\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent's Ed25519 private key (keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)",
+          "final_output": "lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw==",
+          "steps": [
+            {
+              "label": "1. Covered components",
+              "value": "\"@method\"  →  GET\n\"@authority\"  →  news.example\n\"@path\"  →  /api/v1/headlines\n\"@query-param\";name=\"section\"  →  tech\n\"signature-agent\";key=\"sig1\"  →  \"https://agent.example/.well-known/http-message-signatures-directory\""
+            },
+            {
+              "label": "2. keyid = JWK thumbprint (RFC 8037 A.3)",
+              "value": "SHA-256({\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}) → base64url\n= PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA"
+            },
+            {
+              "label": "3. @signature-params",
+              "value": "(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\""
+            },
+            {
+              "label": "4. Ed25519 sign",
+              "value": "Ed25519(private key, UTF-8 signature base) → 64 bytes → base64\n= lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw=="
+            },
+            {
+              "label": "5. Header fields",
+              "value": "Signature-Input: sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"\nSignature: sig1=:lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw==:"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The agent fulfils the request exactly: the same label, the same component list, a created and expires it picks itself, the origin's nonce copied in, and the tag. It adds keyid, which the request didn't specify, because Web Bot Auth requires it.",
+      "annotations": [
+        "RFC 9421 §5.2: a signature applied in response MUST have the same label, MUST include the same set of covered components, MUST process all requested parameters, and MAY have additional ones.",
+        "RFC 9421 §5.1: created and expires appear without values in a request, meaning 'include one'; nonce carries the value the signer must use.",
+        "§5.3: agents MAY ignore signature requests that don't fit their signing policy."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "origin",
+      "label": "Retry, signed",
+      "method": "GET",
+      "url": "https://news.example/api/v1/headlines?section=tech",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "application/json",
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
+        "Signature-Input": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+        "Signature": "sig1=:lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw==:"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{\n  \"section\": \"tech\",\n  \"headlines\": [\n    {\n      \"id\": \"a-1042\",\n      \"title\": \"Agents on the web\"\n    },\n    {\n      \"id\": \"a-1043\",\n      \"title\": \"Signing every request\"\n    }\n  ]\n}",
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /api/v1/headlines\n\"@query-param\";name=\"section\": tech\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent (cached) public key from the resolved directory: x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4",
+          "final_output": "Ed25519 verify → valid",
+          "steps": [
+            {
+              "label": "1. Rebuild the signature base",
+              "value": "From the received message, using the component list in Signature-Input, exactly as the signer did (RFC 9421 §3.2)."
+            },
+            {
+              "label": "2. Select the key",
+              "value": "Look up keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA under the (Signature-Agent URL, key) pair, never by keyid alone."
+            },
+            {
+              "label": "3. Ed25519 verify",
+              "value": "Ed25519.verify(x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4, base, :lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw==:) → true"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The origin verifies with the cached key, confirms the nonce is one it issued and hasn't seen used, records it as used, and serves the headlines. GET is safe to retry, so conditional signing works here.",
+      "annotations": [
+        "Appendix C.6: rejecting duplicate nonces takes an atomic check-and-record across everywhere the nonce is enforced. If that state is unavailable, don't treat a valid signature as proof replay was prevented.",
+        "§5.2.3: Web Bot Auth adds no nonce requirements of its own. Whether to require nonces is the origin's policy; this origin does for this API.",
+        "Appendix C.9: non-idempotent requests (POST and the like) can't be automatically retried after a challenge without more protocol."
+      ],
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Signature-Agent": "Where to find the signer's keys. A Dictionary (RFC 9651): the member key is the label of the signature that covers it, and the value is an https URL that returns a JWK Set.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:)."
+      }
+    },
+    {
+      "step": 4,
+      "from": "agent",
+      "to": "origin",
+      "label": "Same request again",
+      "method": "GET",
+      "url": "https://news.example/api/v1/headlines?section=tech",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "application/json",
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
+        "Signature-Input": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519602;expires=1797519662;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"Fq3pX1vS9kQm0aZr7tJcWQ\";tag=\"web-bot-auth\"",
+        "Signature": "sig1=:lrUh83V/FGwZa6kKFBIWj7aN+tyiCyikyemlGhOLJGdcnkzA60G/i1ICnhQCyLvcQNTFslzl9BMEWCHJLX9KAw==:"
+      },
+      "request_body": null,
+      "response_status": 429,
+      "response_headers": {
+        "Content-Type": "application/problem+json",
+        "Accept-Signature": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created;expires;nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\"",
+        "Retry-After": "0"
+      },
+      "response_body": "{\n  \"type\": \"about:blank\",\n  \"title\": \"Signature already used\",\n  \"status\": 429\n}",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "A retry layer in the agent resends the identical request a few seconds later, signature and all. The signature still verifies and hasn't expired, but its nonce was already spent. The origin answers 429 and hands out a new nonce.",
+      "annotations": [
+        "§5.3: an origin that sees a signature or nonce used more than its policy allows MAY request a new signature and respond 429 Too Many Requests.",
+        "§4.1: a valid signature can still be replayed. Lifetimes and covered components bound the replay; a nonce lets the origin refuse it outright.",
+        "The same 429 is what an origin would send if someone who observed the request replayed it. Without nonce tracking, this request would have been served again."
+      ],
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Signature-Agent": "Where to find the signer's keys. A Dictionary (RFC 9651): the member key is the label of the signature that covers it, and the value is an https URL that returns a JWK Set.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:).",
+        "Accept-Signature": "RFC 9421 §5.1: the signature the origin wants, under this label, with these components and parameters. A bare created/expires means 'include one'; nonce carries the value to use.",
+        "Retry-After": "When the verifier may try again. Verifiers should respect it and back off."
+      }
+    },
+    {
+      "step": 5,
+      "from": "agent",
+      "to": "origin",
+      "label": "Re-sign with new nonce",
+      "method": "GET",
+      "url": "https://news.example/api/v1/headlines?section=tech",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "application/json",
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
+        "Signature-Input": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519609;expires=1797519669;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\"",
+        "Signature": "sig1=:6mZRaTMKvZuRP+AL10Q1H+kac/cnSWfqKYrJs5EVTIwZMCQEfrguFQUjxZP6M/H22S5neXRbE9YWdsDlaThyCQ==:"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/json"
+      },
+      "response_body": "{\n  \"section\": \"tech\",\n  \"headlines\": [\n    {\n      \"id\": \"a-1042\",\n      \"title\": \"Agents on the web\"\n    },\n    {\n      \"id\": \"a-1043\",\n      \"title\": \"Signing every request\"\n    }\n  ]\n}",
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /api/v1/headlines\n\"@query-param\";name=\"section\": tech\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519609;expires=1797519669;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent's Ed25519 private key (keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)",
+          "final_output": "6mZRaTMKvZuRP+AL10Q1H+kac/cnSWfqKYrJs5EVTIwZMCQEfrguFQUjxZP6M/H22S5neXRbE9YWdsDlaThyCQ==",
+          "steps": [
+            {
+              "label": "1. Covered components",
+              "value": "\"@method\"  →  GET\n\"@authority\"  →  news.example\n\"@path\"  →  /api/v1/headlines\n\"@query-param\";name=\"section\"  →  tech\n\"signature-agent\";key=\"sig1\"  →  \"https://agent.example/.well-known/http-message-signatures-directory\""
+            },
+            {
+              "label": "2. keyid = JWK thumbprint (RFC 8037 A.3)",
+              "value": "SHA-256({\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}) → base64url\n= PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA"
+            },
+            {
+              "label": "3. @signature-params",
+              "value": "(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519609;expires=1797519669;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\""
+            },
+            {
+              "label": "4. Ed25519 sign",
+              "value": "Ed25519(private key, UTF-8 signature base) → 64 bytes → base64\n= 6mZRaTMKvZuRP+AL10Q1H+kac/cnSWfqKYrJs5EVTIwZMCQEfrguFQUjxZP6M/H22S5neXRbE9YWdsDlaThyCQ=="
+            },
+            {
+              "label": "5. Header fields",
+              "value": "Signature-Input: sig1=(\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519609;expires=1797519669;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\"\nSignature: sig1=:6mZRaTMKvZuRP+AL10Q1H+kac/cnSWfqKYrJs5EVTIwZMCQEfrguFQUjxZP6M/H22S5neXRbE9YWdsDlaThyCQ==:"
+            }
+          ]
+        },
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /api/v1/headlines\n\"@query-param\";name=\"section\": tech\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"@query-param\";name=\"section\" \"signature-agent\";key=\"sig1\");created=1797519609;expires=1797519669;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";nonce=\"o2LhT8bVd4Ny6eKsPu1xGA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent (cached) public key from the resolved directory: x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4",
+          "final_output": "Ed25519 verify → valid",
+          "steps": [
+            {
+              "label": "1. Rebuild the signature base",
+              "value": "From the received message, using the component list in Signature-Input, exactly as the signer did (RFC 9421 §3.2)."
+            },
+            {
+              "label": "2. Select the key",
+              "value": "Look up keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA under the (Signature-Agent URL, key) pair, never by keyid alone."
+            },
+            {
+              "label": "3. Ed25519 verify",
+              "value": "Ed25519.verify(x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4, base, :6mZRaTMKvZuRP+AL10Q1H+kac/cnSWfqKYrJs5EVTIwZMCQEfrguFQUjxZP6M/H22S5neXRbE9YWdsDlaThyCQ==:) → true"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The agent signs again with the new nonce and a fresh created and expires. The origin verifies it, records the nonce and serves the response.",
+      "annotations": [
+        "Appendix C.6: shorter signature lifetimes (here 60 seconds) reduce replay risk but make clock skew and signing failures matter more."
+      ],
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Signature-Agent": "Where to find the signer's keys. A Dictionary (RFC 9651): the member key is the label of the signature that covers it, and the value is an https URL that returns a JWK Set.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:)."
+      }
+    }
+  ]
+}

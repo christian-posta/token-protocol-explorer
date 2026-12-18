@@ -65,6 +65,16 @@ const PROTOCOL_NAV: NavSection[] = [
     ],
   },
   {
+    title: "Web Bot Auth",
+    color: "text-blue-400",
+    items: [
+      { label: "Signed Request + Key Discovery", href: "/web-bot-auth/signed-request" },
+      { label: "Accept-Signature Challenge", href: "/web-bot-auth/signature-challenge" },
+      { label: "Agent + Remote Browser", href: "/web-bot-auth/remote-browser" },
+      { label: "Key Rotation + Outage", href: "/web-bot-auth/key-rotation" },
+    ],
+  },
+  {
     title: "CB4A",
     color: "text-cyan-400",
     items: [

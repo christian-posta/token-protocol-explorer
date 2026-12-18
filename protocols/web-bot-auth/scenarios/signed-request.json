@@ -1,0 +1,416 @@
+{
+  "id": "web-bot-auth-signed-request",
+  "title": "Web Bot Auth — Signed Request and Key Discovery",
+  "description": "An AI agent signs its request to a news site with HTTP Message Signatures and says where its keys live. The site has never seen this agent, so it fetches the key directory, checks the directory's own signature, verifies the request, and caches the key for the next request. Hosts, paths and timestamps are illustrative. The keys are demo Ed25519 keys made for this explorer, and every keyid, Content-Digest and signature shown is computed from them, so you can check each one yourself.",
+  "rfc": "draft-ietf-webbotauth-httpsig-protocol-01",
+  "specUrl": "https://datatracker.ietf.org/doc/html/draft-ietf-webbotauth-httpsig-protocol-01",
+  "relatedSpecs": [
+    {
+      "label": "RFC 9421 (HTTP Message Signatures)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9421"
+    },
+    {
+      "label": "RFC 9651 (Structured Fields)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9651"
+    },
+    {
+      "label": "RFC 8037 (Ed25519 JWK thumbprint)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc8037#appendix-A.3"
+    },
+    {
+      "label": "RFC 9530 (Content-Digest)",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9530"
+    }
+  ],
+  "category": "Web Bot Auth",
+  "participants": [
+    {
+      "id": "agent",
+      "label": "Agent",
+      "type": "client"
+    },
+    {
+      "id": "origin",
+      "label": "Origin",
+      "type": "server"
+    },
+    {
+      "id": "directory",
+      "label": "Key directory",
+      "type": "kms"
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "from": "directory",
+      "to": "directory",
+      "label": "Publish key directory",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// The agent operator generates an Ed25519 key pair and publishes the public half.\n// Served at https://agent.example/.well-known/http-message-signatures-directory\n// Content-Type: application/http-message-signatures-directory+json\n\n{\n  \"keys\": [\n    {\n      \"kty\": \"OKP\",\n      \"crv\": \"Ed25519\",\n      \"kid\": \"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\",\n      \"x\": \"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\",\n      \"use\": \"sig\",\n      \"nbf\": 1794927600,\n      \"exp\": 1802703600\n    }\n  ]\n}\n\n// kid = JWK thumbprint of the key (RFC 8037 A.3):\n// SHA-256({\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}) → base64url\n// = PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}",
+          "signing_key_hint": "No key: a thumbprint is a hash of the public key's required members",
+          "final_output": "PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA",
+          "steps": [
+            {
+              "label": "1. Required members only, lexicographic order",
+              "value": "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}"
+            },
+            {
+              "label": "2. SHA-256, then base64url",
+              "value": "PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The agent operator publishes its public key as a JSON Web Key Set at the well-known directory URL on its own domain. This URL, not the key, is the agent's identity: origins log, rate-limit and allow-list it the way they use IP addresses and User-Agent today.",
+      "annotations": [
+        "§5.5.1: the directory MUST be a JWKS served over HTTPS. At the well-known URI it MUST use media type application/http-message-signatures-directory+json.",
+        "§5.5: at the well-known URI, a kid, when present, MUST equal the key's JWK thumbprint, so verifiers can match keyid to kid and check the label themselves.",
+        "§4.5: using the well-known path binds the key set to a domain, not just an arbitrary path on it.",
+        "§6.8: test keys, including the RFC 9421 example keys, MUST NOT be used in production; verifiers SHOULD reject them. This explorer uses its own demo keys for that reason."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 2,
+      "from": "agent",
+      "to": "agent",
+      "label": "Build base, sign Ed25519",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "// Signature base (RFC 9421 §2.5)\n\"@method\": GET\n\"@authority\": news.example\n\"@path\": /articles/2026/12/agents-on-the-web\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"\n\n// Ed25519 → Signature: sig1=:/Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg==:",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /articles/2026/12/agents-on-the-web\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent's Ed25519 private key (keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)",
+          "final_output": "/Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg==",
+          "steps": [
+            {
+              "label": "1. Covered components",
+              "value": "\"@method\"  →  GET\n\"@authority\"  →  news.example\n\"@path\"  →  /articles/2026/12/agents-on-the-web\n\"signature-agent\";key=\"sig1\"  →  \"https://agent.example/.well-known/http-message-signatures-directory\""
+            },
+            {
+              "label": "2. keyid = JWK thumbprint (RFC 8037 A.3)",
+              "value": "SHA-256({\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}) → base64url\n= PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA"
+            },
+            {
+              "label": "3. @signature-params",
+              "value": "(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\""
+            },
+            {
+              "label": "4. Ed25519 sign",
+              "value": "Ed25519(private key, UTF-8 signature base) → 64 bytes → base64\n= /Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg=="
+            },
+            {
+              "label": "5. Header fields",
+              "value": "Signature-Input: sig1=(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"\nSignature: sig1=:/Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg==:"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The agent picks the components to cover, builds the signature base, and signs it with its private key. It covers the method, authority and path so the signature only works for this one request, and it covers its own Signature-Agent member so the key location can't be swapped.",
+      "annotations": [
+        "§5.2: MUST cover @authority or @target-uri; MUST include created, expires, keyid and tag=\"web-bot-auth\".",
+        "§5.2: covering @authority alone would let anyone who sees the request replay it against any path on news.example until it expires. @method and @path narrow it.",
+        "§5.2.1: the Signature-Agent member for this label MUST be covered: \"signature-agent\";key=\"sig1\". Its value in the base is the serialized String, quotes included.",
+        "§5.2: expires is RECOMMENDED to be at most 24 hours after created. This agent uses 5 minutes.",
+        "No body is covered. An agent that needs one MUST send and cover Content-Digest."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 3,
+      "from": "agent",
+      "to": "origin",
+      "label": "GET article (signed)",
+      "method": "GET",
+      "url": "https://news.example/articles/2026/12/agents-on-the-web",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "text/html",
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
+        "Signature-Input": "sig1=(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+        "Signature": "sig1=:/Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg==:"
+      },
+      "request_body": null,
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The request carries three extra fields: Signature-Agent says where the keys are, Signature-Input says what was signed and with which key, and Signature carries the bytes. The User-Agent is still there; the signature is what makes the claim checkable.",
+      "annotations": [
+        "§5.2.5: a signed request carries Signature, Signature-Input and Signature-Agent.",
+        "§4.1: until the origin resolves the URL and finds a key that verifies, Signature-Agent is a claim, not an identity. Verifiers MUST NOT attach policy to it before then.",
+        "The legacy form Signature-Agent: \"https://…\" (a bare String) MAY be accepted by verifiers, but signers MUST send the Dictionary form."
+      ],
+      "no_response": true,
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Signature-Agent": "Where to find the signer's keys. A Dictionary (RFC 9651): the member key is the label of the signature that covers it, and the value is an https URL that returns a JWK Set.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:)."
+      }
+    },
+    {
+      "step": 4,
+      "from": "origin",
+      "to": "origin",
+      "label": "Parse and pre-check",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "Signature-Input sig1 parsed\n  ✓ tag = \"web-bot-auth\"\n  ✓ created 1797519600 (2026-12-17T15:00:00Z) ≤ now 1797519601\n  ✓ expires 1797519900 (2026-12-17T15:05:00Z) > now, window 300 s\n  ✓ covers \"@authority\" and \"signature-agent\";key=\"sig1\"\nSignature-Agent sig1 = \"https://agent.example/.well-known/http-message-signatures-directory\"\n  ✓ https, no parameters on the member\nKey cache lookup (\"https://agent.example/.well-known/http-message-signatures-directory\", PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)\n  ✗ miss → resolve the directory",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "The origin parses the three fields and runs the cheap checks first: right tag, inside the validity window, required components covered. It then looks up the key under the pair (Signature-Agent URL, keyid). It has never seen this agent, so it has to resolve the URL.",
+      "annotations": [
+        "§5.4: if the fields don't parse, the origin MAY answer 400. It MAY discard signatures whose tag isn't web-bot-auth.",
+        "§5.4: key lookup MUST be keyed on the (URL, key) pair. Indexing by keyid alone would let a client claim any URL with a key it learned elsewhere.",
+        "§6.7: Signature-Agent is client-controlled, so fetching it is an SSRF risk. Bound response size, key count, time and redirects, and refuse private, loopback and link-local addresses."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 5,
+      "from": "origin",
+      "to": "directory",
+      "label": "GET key directory",
+      "method": "GET",
+      "url": "https://agent.example/.well-known/http-message-signatures-directory",
+      "request_headers": {
+        "Host": "agent.example",
+        "Accept": "application/http-message-signatures-directory+json"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "application/http-message-signatures-directory+json",
+        "Cache-Control": "max-age=86400",
+        "Content-Digest": "sha-256=:1kNMZMSxJFtBXJdFhog1MmkRznTfTGJLEQYbfAlnjgw=:",
+        "Signature-Input": "binding=(\"@authority\";req \"content-digest\");created=1794927600;expires=1826463600;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"http-message-signatures-directory\"",
+        "Signature": "binding=:P0zOdHEgRtej4IWYcyzGDL2YQVju5sg2ID2DLHCue/MqnC0/+glBQmFDlWPdO3vMovSzgXwGMy4hINCDkFr+Cg==:"
+      },
+      "response_body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\",\"use\":\"sig\",\"nbf\":1794927600,\"exp\":1802703600}]}",
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@authority\";req: agent.example\n\"content-digest\": sha-256=:1kNMZMSxJFtBXJdFhog1MmkRznTfTGJLEQYbfAlnjgw=:\n\"@signature-params\": (\"@authority\";req \"content-digest\");created=1794927600;expires=1826463600;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"http-message-signatures-directory\"",
+          "signing_key_hint": "Directory key 1 (Ed25519, keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA): each key signs for itself",
+          "final_output": "P0zOdHEgRtej4IWYcyzGDL2YQVju5sg2ID2DLHCue/MqnC0/+glBQmFDlWPdO3vMovSzgXwGMy4hINCDkFr+Cg==",
+          "steps": [
+            {
+              "label": "1. Content-Digest over the exact body bytes",
+              "value": "SHA-256(response body) → base64\n= sha-256=:1kNMZMSxJFtBXJdFhog1MmkRznTfTGJLEQYbfAlnjgw=:"
+            },
+            {
+              "label": "2. Covered components",
+              "value": "\"@authority\";req  → agent.example  (from the request that fetched the directory)\n\"content-digest\" → the digest above"
+            },
+            {
+              "label": "3. Parameters",
+              "value": "created, expires, keyid = JWK thumbprint, tag=\"http-message-signatures-directory\""
+            },
+            {
+              "label": "4. Ed25519 sign",
+              "value": "Ed25519(directory private key, signature base) → 64 bytes → base64\n= P0zOdHEgRtej4IWYcyzGDL2YQVju5sg2ID2DLHCue/MqnC0/+glBQmFDlWPdO3vMovSzgXwGMy4hINCDkFr+Cg=="
+            },
+            {
+              "label": "5. Response fields",
+              "value": "Signature-Input: binding=(\"@authority\";req \"content-digest\");created=1794927600;expires=1826463600;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"http-message-signatures-directory\"\nSignature: binding=:P0zOdHEgRtej4IWYcyzGDL2YQVju5sg2ID2DLHCue/MqnC0/+glBQmFDlWPdO3vMovSzgXwGMy4hINCDkFr+Cg==:"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The origin fetches the URL exactly as sent. The directory signs its own response with the key it publishes, covering the authority the origin asked for and a digest of the body. That proves the key holder assembled this key set for this domain, rather than someone copying it.",
+      "annotations": [
+        "§5.5: the response MUST be 200. Any other status is a discovery failure, and redirects MUST NOT be followed.",
+        "Appendix B.1 (RECOMMENDED): one signature per key, covering \"@authority\";req and content-digest, with tag=\"http-message-signatures-directory\".",
+        "Appendix C.2: the directory itself should not require Web Bot Auth or sit behind bot protection; it is bootstrap material.",
+        "Appendix C.8: the directory signature can be long-lived (here roughly a year); faster revocation comes from republishing more often, not shorter signatures."
+      ],
+      "header_notes": {
+        "Cache-Control": "How long the verifier may keep this key set. The cache lifetime also bounds how long a key removed from the directory keeps verifying.",
+        "Content-Digest": "RFC 9530: SHA-256 of the response body. The directory signature covers it, so the key set cannot be swapped under a captured signature.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:)."
+      }
+    },
+    {
+      "step": 6,
+      "from": "origin",
+      "to": "origin",
+      "label": "Verify directory + request",
+      "method": "",
+      "url": "",
+      "request_headers": {},
+      "request_body": "Directory proof (Appendix B.1)\n  ✓ Content-Digest matches the body bytes\n  ✓ kid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA = thumbprint(x)\n  ✓ binding signature valid, created not in the future\nRequest signature sig1\n  ✓ Ed25519 verify over the rebuilt base\nOutcome: verified\n  identity = \"https://agent.example/.well-known/http-message-signatures-directory\"\nCache (\"https://agent.example/.well-known/http-message-signatures-directory\", PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)\n  max-age 86400 → fresh until 2026-12-18T15:00:01Z",
+      "response_status": 0,
+      "response_headers": {},
+      "response_body": null,
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /articles/2026/12/agents-on-the-web\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519600;expires=1797519900;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent public key from the resolved directory: x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4",
+          "final_output": "Ed25519 verify → valid",
+          "steps": [
+            {
+              "label": "1. Rebuild the signature base",
+              "value": "From the received message, using the component list in Signature-Input, exactly as the signer did (RFC 9421 §3.2)."
+            },
+            {
+              "label": "2. Select the key",
+              "value": "Look up keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA under the (Signature-Agent URL, key) pair, never by keyid alone."
+            },
+            {
+              "label": "3. Ed25519 verify",
+              "value": "Ed25519.verify(x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4, base, :/Ax3i0xiIcMGCOPQEzvnF9106z1Ti7nSyVZKNnPthbZu9wU/IpWYv9ZuRhkoD62RBcOjT7gBu4tV1/pqzRnMBg==:) → true"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "The origin checks the directory's proof, then verifies the request signature with the published key. The request is verified and attributed to the directory URL. The origin caches the key for as long as Cache-Control allows.",
+      "annotations": [
+        "Appendix B.1: a verifier using the directory proof MUST check it with the directory's key and MUST check Content-Digest against the body; it MUST reject a proof whose created is in the future.",
+        "Appendix C.1: keep three outcomes distinct: verified, invalid (bad signature, components, key or freshness), and unverified (not enough information, e.g. discovery failed).",
+        "§4.1: verified means a holder of a key this URL publishes signed this request. It says nothing about whether the agent is benign or the request is authorized. That stays origin policy."
+      ],
+      "kind": "local"
+    },
+    {
+      "step": 7,
+      "from": "origin",
+      "to": "agent",
+      "label": "200 article",
+      "method": "GET",
+      "url": "https://news.example/articles/2026/12/agents-on-the-web",
+      "request_headers": {},
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, max-age=0"
+      },
+      "response_body": "<!doctype html>\n<html><head><title>Agents on the web</title></head>\n<body>…</body></html>",
+      "artifacts": [],
+      "tokens": [],
+      "explanation": "Verified, and the origin's policy lets this agent read articles, so it serves the page. A different origin could look at the same verified identity and decide to rate-limit it or block it.",
+      "annotations": [
+        "§5.3: a valid signature doesn't guarantee acceptance; acceptance remains subject to the origin's policy.",
+        "§5.2.5, Figure 2: key resolution follows the first request. Later requests verify from cache."
+      ],
+      "is_response": true,
+      "header_notes": {
+        "Cache-Control": "How long the verifier may keep this key set. The cache lifetime also bounds how long a key removed from the directory keeps verifying."
+      }
+    },
+    {
+      "step": 8,
+      "from": "agent",
+      "to": "origin",
+      "label": "Next request: cache hit",
+      "method": "GET",
+      "url": "https://news.example/articles/2026/12/agents-on-the-web/comments",
+      "request_headers": {
+        "Host": "news.example",
+        "User-Agent": "ExampleResearchAgent/2.1 (+https://agent.example/bot)",
+        "Accept": "text/html",
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
+        "Signature-Input": "sig1=(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519690;expires=1797519990;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+        "Signature": "sig1=:q3AeAt/VGMf3DY7Mi+VGmOUEYCgYe9Po7XO8txyta/pGCSLJBaQDJps0X+aw7HSo7qVAByjGxUzvOYXV7UFnCQ==:"
+      },
+      "request_body": null,
+      "response_status": 200,
+      "response_headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "response_body": "<!doctype html>\n<html>… comments …</html>",
+      "artifacts": [
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /articles/2026/12/agents-on-the-web/comments\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519690;expires=1797519990;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent's Ed25519 private key (keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA)",
+          "final_output": "q3AeAt/VGMf3DY7Mi+VGmOUEYCgYe9Po7XO8txyta/pGCSLJBaQDJps0X+aw7HSo7qVAByjGxUzvOYXV7UFnCQ==",
+          "steps": [
+            {
+              "label": "1. Covered components",
+              "value": "\"@method\"  →  GET\n\"@authority\"  →  news.example\n\"@path\"  →  /articles/2026/12/agents-on-the-web/comments\n\"signature-agent\";key=\"sig1\"  →  \"https://agent.example/.well-known/http-message-signatures-directory\""
+            },
+            {
+              "label": "2. keyid = JWK thumbprint (RFC 8037 A.3)",
+              "value": "SHA-256({\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4\"}) → base64url\n= PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA"
+            },
+            {
+              "label": "3. @signature-params",
+              "value": "(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519690;expires=1797519990;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\""
+            },
+            {
+              "label": "4. Ed25519 sign",
+              "value": "Ed25519(private key, UTF-8 signature base) → 64 bytes → base64\n= q3AeAt/VGMf3DY7Mi+VGmOUEYCgYe9Po7XO8txyta/pGCSLJBaQDJps0X+aw7HSo7qVAByjGxUzvOYXV7UFnCQ=="
+            },
+            {
+              "label": "5. Header fields",
+              "value": "Signature-Input: sig1=(\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519690;expires=1797519990;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"\nSignature: sig1=:q3AeAt/VGMf3DY7Mi+VGmOUEYCgYe9Po7XO8txyta/pGCSLJBaQDJps0X+aw7HSo7qVAByjGxUzvOYXV7UFnCQ==:"
+            }
+          ]
+        },
+        {
+          "type": "custom",
+          "raw_input": "\"@method\": GET\n\"@authority\": news.example\n\"@path\": /articles/2026/12/agents-on-the-web/comments\n\"signature-agent\";key=\"sig1\": \"https://agent.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@authority\" \"@path\" \"signature-agent\";key=\"sig1\");created=1797519690;expires=1797519990;keyid=\"PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA\";tag=\"web-bot-auth\"",
+          "signing_key_hint": "Agent (cached) public key from the resolved directory: x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4",
+          "final_output": "Ed25519 verify → valid",
+          "steps": [
+            {
+              "label": "1. Rebuild the signature base",
+              "value": "From the received message, using the component list in Signature-Input, exactly as the signer did (RFC 9421 §3.2)."
+            },
+            {
+              "label": "2. Select the key",
+              "value": "Look up keyid PyM4tziR_yMfGOcotqx3bNyJDYLipq52xzeorrrt5MA under the (Signature-Agent URL, key) pair, never by keyid alone."
+            },
+            {
+              "label": "3. Ed25519 verify",
+              "value": "Ed25519.verify(x=XiLiSXUTE3qMMx61-Ztk_7qT7CemHkGA4X6WBTD1zW4, base, :q3AeAt/VGMf3DY7Mi+VGmOUEYCgYe9Po7XO8txyta/pGCSLJBaQDJps0X+aw7HSo7qVAByjGxUzvOYXV7UFnCQ==:) → true"
+            }
+          ]
+        }
+      ],
+      "tokens": [],
+      "explanation": "90 seconds later the agent fetches another page. It signs again, with a new created, expires and path, so the signature differs. The origin finds the (URL, keyid) pair in its cache and verifies without contacting the directory.",
+      "annotations": [
+        "Appendix C.4: a verifier should not fetch the directory for every request; use normal HTTP caching and refresh when stale.",
+        "Appendix C.13: one static signature reused for many requests is an anti-pattern. Sign each request.",
+        "Appendix C.7: per-request signatures can't be indexed by HPACK/QPACK, so they cost bytes. That is not a reason to widen the covered components."
+      ],
+      "header_notes": {
+        "User-Agent": "Self-declared and unauthenticated. Web Bot Auth adds a signature that can be checked; it does not replace this header.",
+        "Signature-Agent": "Where to find the signer's keys. A Dictionary (RFC 9651): the member key is the label of the signature that covers it, and the value is an https URL that returns a JWK Set.",
+        "Signature-Input": "RFC 9421: the covered components and parameters, per signature label. Web Bot Auth requires created, expires, keyid (the key's JWK thumbprint) and tag=\"web-bot-auth\".",
+        "Signature": "RFC 9421: the signature bytes for each label, as a Byte Sequence (:base64:)."
+      }
+    }
+  ]
+}
